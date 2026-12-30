@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>家庭備用品庫存</title>
+<meta name="description" content="記錄家中生活備用品的種類、數量與有效期限。資料只儲存在目前使用的瀏覽器中。">
+<meta name="theme-color" content="#24785d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="家庭庫存">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png">
+<style>
+:root{--bg:#f6f5ee;--card:#fffefa;--ink:#243a32;--muted:#62736a;--line:#e3e6d9;--green:#24785d;--green-dark:#195b45;--soft:#e6f1e8;--orange:#a85418;--orange-bg:#fff0dc;--red:#b33e36;--red-bg:#fce8e4;--radius:18px}
+*{box-sizing:border-box}
+html{scroll-behavior:auto;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;font-size:16px;line-height:1.5}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #d59635;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+h1,h2,h3,p{margin:0}
+h1{font-size:22px;line-height:1.25;letter-spacing:.02em}
+h2{font-size:19px;line-height:1.35}
+h3{font-size:17px;line-height:1.4}
+[hidden]{display:none!important}
+.header{background:var(--card);border-bottom:1px solid var(--line)}
+.header-inner{max-width:1200px;margin:auto;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.logo{width:44px;height:44px;border-radius:13px;background:var(--green);display:grid;place-items:center;color:white;flex:none}
+.logo svg{width:28px;height:28px}
+.sub{font-size:13px;color:var(--muted)}
+.nav{position:fixed;z-index:20;bottom:0;left:0;right:0;background:rgba(255,254,250,.98);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding:5px 4px calc(5px + env(safe-area-inset-bottom))}
+.nav button{border:0;background:none;min-height:56px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1px;color:var(--muted);font-size:12px;border-radius:12px;padding:3px 0;position:relative}
+.nav svg{width:23px;height:23px}
+.nav button.active{color:var(--green);font-weight:700;background:var(--soft)}
+.nav .count{position:absolute;top:0;left:calc(50% + 8px);background:var(--orange);color:#fff;border-radius:20px;font-size:10px;min-width:17px;padding:0 4px;line-height:17px}
+main{max-width:1200px;margin:auto;padding:18px 14px 110px}
+.btn{border:1px solid var(--line);background:var(--card);min-height:46px;padding:8px 15px;border-radius:12px;display:inline-flex;justify-content:center;align-items:center;gap:6px;font-weight:600;line-height:1.3;text-align:center;max-width:100%}
+.btn:hover{background:#f0f1e7}
+.primary{background:var(--green);border-color:var(--green);color:white}
+.primary:hover{background:var(--green-dark)}
+.danger{color:var(--red);border-color:#edc9c3}
+.danger:hover{background:var(--red-bg)}
+.ghost{background:transparent;border-color:transparent;color:var(--green-dark)}
+.small{min-height:42px;padding:6px 11px;font-size:14px}
+.full{width:100%}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;min-width:0}
+.banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#eaf0e2;border:1px solid #dce5cf;border-radius:14px;margin-bottom:16px;font-size:14px}
+.banner .btn{flex:none;background:transparent;border-color:#b8cbb0;color:var(--green-dark)}
+.page-title{margin-bottom:14px}
+.page-title h2{font-size:25px;margin-bottom:3px}
+.muted{color:var(--muted)}
+.hint{font-size:14px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:20px}
+.stat{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;min-height:90px}
+.stat .num{font-size:30px;font-weight:750;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat .num small{font-size:14px;font-weight:500;margin-left:4px;color:var(--muted)}
+.stat .label{font-size:14px;color:var(--muted)}
+.stat.total{background:var(--green);border-color:var(--green);color:white}
+.stat.total .label,.stat.total small{color:#e2f1e7}
+.stat.warn .num{color:var(--orange)}
+.stat.expiry .num{color:#a65f35}
+section+section{margin-top:22px}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.home-grid{display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}
+.home-grid section+section{margin-top:0}
+.alerts{display:flex;flex-direction:column;gap:8px}
+.alert{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 12px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.alert.info{justify-content:space-between}
+.alert-text{flex:1;min-width:0;text-align:left;border:0;background:none;padding:3px 0;overflow-wrap:anywhere;min-height:44px}
+.alert-text strong{display:block;font-size:16px}
+.alert-text span{display:block;font-size:13px;color:var(--muted)}
+.alert.low{border-left:4px solid #df9d4c}
+.alert.exp{border-left:4px solid #d77a62}
+.alert.expired{border-left:4px solid var(--red)}
+.tag{display:inline-flex;align-items:center;border-radius:7px;padding:2px 7px;font-size:12px;font-weight:600;background:#eff0e7;color:#526459;max-width:100%;overflow-wrap:anywhere}
+.tag.low{background:var(--orange-bg);color:var(--orange)}
+.tag.exp{background:var(--orange-bg);color:var(--orange)}
+.tag.expired{background:var(--red-bg);color:var(--red)}
+.tag.sample{background:#eef0f5;color:#536078}
+.tags{display:flex;gap:5px;flex-wrap:wrap;margin:7px 0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.item{padding:14px;display:flex;flex-direction:column;gap:8px;scroll-margin-top:16px}
+.item.flash{outline:3px solid #d5a34d}
+.item-name{border:0;background:none;padding:0;text-align:left;font-size:19px;font-weight:700;overflow-wrap:anywhere;min-height:30px}
+.note{font-size:14px;color:var(--muted);overflow-wrap:anywhere;white-space:pre-wrap}
+.controls{display:grid;grid-template-columns:54px 54px minmax(0,1fr) 58px;gap:8px;align-items:center;margin-top:auto;padding-top:5px}
+.step{min-height:50px;border:1px solid var(--line);border-radius:12px;background:#f3f4eb;font-size:22px;font-weight:600;padding:0}
+.step.plus{background:var(--soft);border-color:#c6dfcd;color:var(--green-dark)}
+.step.more{font-size:17px;background:var(--card)}
+.qty{text-align:center;font-weight:750;font-size:24px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;line-height:1.2}
+.qty small{font-size:13px;font-weight:500;margin-left:3px;color:var(--muted)}
+.item-foot{display:flex;justify-content:space-between;gap:4px;border-top:1px solid var(--line);padding-top:6px;align-items:center}
+.item-foot .btn{flex:1;border:0;background:transparent;padding:5px 4px;font-size:14px}
+.filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.filters .search{grid-column:1/-1}
+label.field{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:600;min-width:0}
+input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{width:100%;min-width:0;min-height:48px;border:1px solid #d3d9ca;border-radius:11px;background:#fff;padding:9px 11px;font-size:16px;font-weight:400}
+textarea{resize:vertical;min-height:80px}
+input[type=date]{-webkit-appearance:none;appearance:none}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.span{grid-column:1/-1}
+dialog{width:min(100% - 20px,520px);max-width:100%;max-height:calc(100dvh - 20px);padding:0;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink);box-shadow:0 20px 70px #153b3033;overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:#172d2466}
+.dialog-head{position:sticky;top:0;z-index:3;background:var(--card);display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.dialog-head h2{overflow-wrap:anywhere}
+.dialog-body{padding:16px}
+.close{width:44px;height:44px;border:0;background:#f0f1e8;border-radius:12px;font-size:24px;flex:none;padding:0}
+.suggestions{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#fff;margin-top:2px}
+.suggestions button{text-align:left;border:0;border-bottom:1px solid var(--line);background:#fff;padding:9px 11px;min-height:44px;font-size:14px;overflow-wrap:anywhere}
+.suggestions button:last-child{border-bottom:0}
+.suggestions small{color:var(--muted);margin-left:5px}
+.duplicate{padding:10px 12px;border-radius:11px;background:var(--orange-bg);color:#814517;font-size:14px;overflow-wrap:anywhere}
+.duplicate:empty{display:none}
+details{border-top:1px solid var(--line);padding-top:4px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--green-dark)}
+.form-actions{display:flex;gap:8px;margin-top:16px}
+.form-actions .btn{flex:1}
+.error{color:var(--red);font-size:14px;min-height:0;overflow-wrap:anywhere;margin-top:8px}
+.error:empty{display:none}
+.empty{text-align:center;padding:24px 12px;color:var(--muted);background:var(--card);border:1px dashed #d2d9c9;border-radius:16px;overflow-wrap:anywhere}
+.shop-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.shop-row:last-child{border-bottom:0;padding-bottom:0}
+.shop-row .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.presets{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:12px 0}
+.presets .btn{padding:6px 2px}
+.history{list-style:none;padding:0;margin:0}
+.history li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.delta{font-weight:700;color:var(--green)}
+.delta.neg{color:var(--orange)}
+.manage-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 0;border-bottom:1px solid var(--line)}
+.manage-row>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.stack{display:flex;flex-direction:column;gap:12px}
+.choice{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;min-height:48px;cursor:pointer}
+.choice input{width:20px;height:20px;flex:none;margin-top:3px;accent-color:var(--green)}
+#toast{position:fixed;z-index:50;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#213f32;color:#fff;padding:11px 18px;border-radius:12px;width:max-content;max-width:calc(100% - 24px);font-size:14px;box-shadow:0 5px 20px #0002;pointer-events:none;overflow-wrap:anywhere}
+#toast:empty{display:none}
+footer{margin-top:28px;text-align:center;color:var(--muted);font-size:13px}
+.header-inner>.btn{display:none}
+.home-block{} 
+@media(max-width:350px){
+ .banner{align-items:stretch;flex-direction:column}
+ .controls{grid-template-columns:46px 46px minmax(0,1fr) 50px;gap:5px}
+ .header-inner{padding:12px 10px}
+ main{padding-left:10px;padding-right:10px}
+}
+@media(min-width:700px){
+ header{position:relative}
+ .header-inner{padding:18px 28px;flex-wrap:wrap}
+ .header-inner>.btn{display:inline-flex}
+ .nav{position:static;display:flex;width:100%;border:0;padding:4px 0 0;background:none;gap:8px;order:3}
+ .nav button{flex-direction:row;gap:7px;font-size:15px;min-height:46px;padding:6px 17px}
+ .nav .count{position:static;margin-left:2px}
+ main{padding:26px 28px 50px}
+ .stats{grid-template-columns:repeat(4,1fr);gap:14px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .filters{grid-template-columns:2fr 1fr 1fr 1fr auto}
+ .filters .search{grid-column:auto}
+ #toast{bottom:24px}
+}
+@media(min-width:1000px){
+ h1{font-size:25px}
+ .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+ .home-grid{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start}
+ .control-pair{display:contents}
+}
+@media print{
+ .header,.nav,.banner,footer,dialog,#toast,.no-print{display:none!important}
+ main{padding:0;max-width:none}
+ body{background:#fff}
+}
+</style>
+</head>
+<body>
+<header class="header">
+ <div class="header-inner">
+  <div class="brand">
+   <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-8 9 8"/><path d="M5 10v11h14V10M9 21v-6h6v6"/></svg></div>
+   <div><h1>家庭備用品庫存</h1><p class="sub">用掉一點，隨時記一下</p></div>
+  </div>
+  <button class="btn primary" data-action="add">＋ 新增物品</button>
+  <nav class="nav" aria-label="主要功能">
+   <button data-action="nav" data-view="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 11 9-8 9 8M5 10v11h14V10"/></svg>首頁</button>
+   <button data-action="nav" data-view="items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16v14H4zM3 3h18v4H3zM10 11h4"/></svg>庫存</button>
+   <button data-action="add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>新增</button>
+   <button data-action="nav" data-view="shop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4h3l3 12h11l2-8H7"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg>購物清單<span class="count" id="shopCount"></span></button>
+   <button data-action="nav" data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#fffefa"/><circle cx="15" cy="12" r="2" fill="#fffefa"/><circle cx="8" cy="18" r="2" fill="#fffefa"/></svg>設定</button>
+  </nav>
+ </div>
+</header>
+<main id="app"></main>
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<input type="file" id="csvFile" accept=".csv,text/csv" hidden>
+<input type="file" id="jsonFile" accept=".json,application/json" hidden>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const KEY='household-inventory.v1';
+const $ = s => document.querySelector(s);
+const app=$('#app'), dlg=$('#dialog');
+const DEFAULT_CATEGORIES=['清潔用品','衛生紙類','個人清潔/盥洗','廚房用品','食品/乾貨','飲料','藥品/醫療','電池/電器耗材','文具','寵物用品','其他'];
+const DEFAULT_UNITS=['包','瓶','盒','卷','個','罐','袋'];
+const DEFAULT_LOCATIONS=['浴室櫃','廚房','儲藏室'];
+const LIST_LABELS={categories:'分類',units:'單位',locations:'存放位置'};
+const ITEM_FIELD={categories:'category',units:'unit',locations:'location'};
+let view='home';
+let filters={q:'',category:null,location:null,sort:'recent',status:''};
+let loadProblem=false;
+let toastTimer;
+let pendingForm=null;
+
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=v=>String(v??'').normalize('NFKC').trim().toLocaleLowerCase('zh-TW');
+const round=n=>Math.round((n+Number.EPSILON)*1000)/1000;
+const uid=()=> (globalThis.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+const now=()=>new Date().toISOString();
+const collator=new Intl.Collator('zh-Hant-TW',{numeric:true,sensitivity:'base'});
+const byName=(a,b)=>collator.compare(a.name,b.name);
+const low=i=>i.quantity<=i.minQuantity;
+const getItem=id=>db.items.find(i=>i.id===id);
+const findName=(name,data=db)=>data.items.find(i=>norm(i.name)===norm(name));
+const locationText=i=>i.location||'未指定位置';
+const categoryText=i=>i.category||'未分類';
+const buyAmount=i=>round(Math.max(1,i.minQuantity-i.quantity+1));
+
+function today(){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+ return p.year+'-'+p.month+'-'+p.day;
+}
+function dayUTC(s){const [y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d);}
+function validDate(s){
+ if(s==='')return true;
+ if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+ const t=new Date(dayUTC(s));
+ return Number.isFinite(t.getTime())&&t.toISOString().slice(0,10)===s;
+}
+function relativeDate(n){return new Date(dayUTC(today())+n*86400000).toISOString().slice(0,10);}
+function daysLeft(i){return i.expiry?Math.round((dayUTC(i.expiry)-dayUTC(today()))/86400000):null;}
+function expiring(i){const d=daysLeft(i);return d!==null&&d<=30;}
+function expiryText(i){
+ const d=daysLeft(i);
+ if(d===null)return '';
+ if(d<0)return '已過期 '+(-d)+' 天';
+ if(d===0)return '今天到期';
+ return d+' 天後到期';
+}
+function expiryClass(i){return daysLeft(i)<0?'expired':expiring(i)?'exp':'';}
+function fmtTime(s){return new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(s));}
+
+function seed(){
+ const t=now();
+ const rows=[
+ ['抽取式衛生紙','衛生紙類',2,'包','儲藏室',2,'', '客廳與浴室都會用到'],
+ ['洗衣精','清潔用品',5,'瓶','儲藏室',1,'',''],
+ ['洗髮精','個人清潔/盥洗',1,'瓶','浴室櫃',1,'',''],
+ ['鮮乳','飲料',2,'瓶','冰箱',1,relativeDate(5),'放在冰箱備用'],
+ ['三號電池','電池/電器耗材',12,'個','儲藏室',4,relativeDate(365),''],
+ ['OK繃','藥品/醫療',1,'盒','浴室櫃',0,relativeDate(-2),'已過期的物品請另外處理']
+ ];
+ return {app:'household-inventory',version:1,categories:[...DEFAULT_CATEGORIES],units:[...DEFAULT_UNITS],locations:['浴室櫃','廚房','儲藏室','冰箱'],
+ items:rows.map((r,n)=>({id:uid(),name:r[0],category:r[1],quantity:r[2],unit:r[3],location:r[4],minQuantity:r[5],expiry:r[6],note:r[7],isSample:true,createdAt:new Date(Date.now()-n*1000).toISOString(),updatedAt:new Date(Date.now()-n*1000).toISOString(),history:[{at:t,delta:r[2],quantity:r[2],reason:'建立範例'}]}))};
+}
+function emptyDB(){return {app:'household-inventory',version:1,categories:[...DEFAULT_CATEGORIES],units:[...DEFAULT_UNITS],locations:[...DEFAULT_LOCATIONS],items:[]};}
+
+function fail(msg){throw new Error(msg);}
+function str(v,label,max=200,required=false){
+ if(typeof v!=='string')fail(label+'格式不正確');
+ const s=v.trim();
+ if(required&&!s)fail('請填寫'+label);
+ if(s.length>max)fail(label+'不可超過 '+max+' 個字');
+ return s;
+}
+function num(v,label,{positive=false}={}){
+ if((typeof v!=='number'&&typeof v!=='string')||(typeof v==='string'&&v.trim()===''))fail(label+'必須是數字');
+ const n=Number(v);
+ if(!Number.isFinite(n)||n<0||n>1000000)fail(label+'必須介於 0 到 1,000,000');
+ if(positive&&n===0)fail(label+'必須大於 0');
+ if(Math.abs(n-round(n))>1e-8)fail(label+'最多可有三位小數');
+ return round(n);
+}
+function validTime(v){return typeof v==='string'&&Number.isFinite(Date.parse(v));}
+function validate(data){
+ if(!data||typeof data!=='object'||data.app!=='household-inventory'||data.version!==1)fail('這不是本應用程式的備份檔，或備份版本不支援');
+ const out={app:'household-inventory',version:1};
+ for(const k of ['categories','units','locations']){
+  if(!Array.isArray(data[k]))fail(LIST_LABELS[k]+'清單格式不正確');
+  out[k]=[];
+  for(const v of data[k]){
+   const s=str(v,LIST_LABELS[k],60,true);
+   if(out[k].some(x=>norm(x)===norm(s)))fail(LIST_LABELS[k]+'重複：'+s);
+   out[k].push(s);
+  }
+ }
+ if(!Array.isArray(data.items))fail('物品清單格式不正確');
+ const ids=new Set(),names=new Set();
+ out.items=data.items.map(i=>{
+  if(!i||typeof i!=='object')fail('物品格式不正確');
+  const id=str(i.id,'物品識別碼',100,true);
+  const name=str(i.name,'物品名稱',100,true);
+  if(ids.has(id)||names.has(norm(name)))fail('物品重複：'+name);
+  ids.add(id);names.add(norm(name));
+  const category=str(i.category,'分類',60),location=str(i.location,'存放位置',60),unit=str(i.unit,'單位',60,true);
+  if(category&&!out.categories.includes(category))fail('找不到分類：'+category);
+  if(location&&!out.locations.includes(location))fail('找不到存放位置：'+location);
+  if(!out.units.includes(unit))fail('找不到單位：'+unit);
+  if(!validDate(i.expiry))fail(name+' 的有效期限不正確，請使用 YYYY-MM-DD');
+  if(!validTime(i.createdAt)||!validTime(i.updatedAt))fail(name+' 的時間格式不正確');
+  if(!Array.isArray(i.history))fail(name+' 的異動紀錄格式不正確');
+  const history=i.history.map(h=>{
+   if(!h||!validTime(h.at)||typeof h.delta!=='number'||!Number.isFinite(h.delta))fail(name+' 的異動紀錄格式不正確');
+   return {at:h.at,delta:h.delta,quantity:num(h.quantity,'異動後數量'),reason:str(h.reason??'','異動說明',200)};
+  });
+  return {id,name,category,quantity:num(i.quantity,'數量'),unit,location,minQuantity:num(i.minQuantity,'低庫存警戒值'),expiry:i.expiry,note:str(i.note??'','備註',1000),isSample:i.isSample===true,createdAt:i.createdAt,updatedAt:i.updatedAt,history};
+ });
+ return out;
+}
+let db;
+try{
+ const raw=localStorage.getItem(KEY);
+ if(raw===null){db=seed();localStorage.setItem(KEY,JSON.stringify(db));}
+ else db=validate(JSON.parse(raw));
+}catch(e){
+ console.error(e);
+ loadProblem=true;
+ db=emptyDB();
+}
+function commit(fn){
+ if(loadProblem)fail('無法讀取原有資料。請先到設定頁處理，避免覆蓋原資料。');
+ // Read the latest saved state so another tab's changes are not overwritten.
+ const raw=localStorage.getItem(KEY);
+ let base=raw===null?db:validate(JSON.parse(raw));
+ const next=structuredClone(base);
+ const result=fn(next);
+ const clean=validate(next);
+ try{localStorage.setItem(KEY,JSON.stringify(clean));}
+ catch(e){fail('儲存失敗，這次變更未套用。瀏覽器空間可能已滿，請先匯出備份。');}
+ db=clean;
+ return result;
+}
+function mutate(fn,message){
+ try{commit(fn);render();if(message)toast(message);return true;}
+ catch(e){showError(e.message);return false;}
+}
+function must(data,id){const i=data.items.find(x=>x.id===id);if(!i)fail('這個物品已被刪除');return i;}
+function record(i,quantity,reason){
+ const q=num(round(quantity),'異動後數量');
+ const delta=round(q-i.quantity);
+ i.quantity=q;i.updatedAt=now();
+ i.history.push({at:i.updatedAt,delta,quantity:q,reason});
+}
+function toast(msg){
+ const el=$('#toast');
+ // A modal dialog makes the rest of the page inert; place the toast in the top dialog.
+ if(dlg.open)dlg.appendChild(el);else document.body.appendChild(el);
+ el.textContent=msg;
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>{el.textContent='';},2800);
+}
+function showError(msg){
+ if(dlg.open){
+  let el=dlg.querySelector('.error');
+  if(!el){el=document.createElement('p');el.className='error';el.setAttribute('role','alert');dlg.querySelector('.dialog-body').appendChild(el);}
+  el.textContent=msg;el.scrollIntoView({block:'nearest'});
+ }else toast(msg);
+}
+function openDialog(title,body){
+ document.body.appendChild($('#toast'));
+ dlg.innerHTML='<div class="dialog-head"><h2 id="dialogTitle">'+esc(title)+'</h2><button type="button" class="close" data-action="close" aria-label="關閉">×</button></div><div class="dialog-body">'+body+'<p class="error" id="dialogError" role="alert"></p></div>';
+ if(!dlg.open)dlg.showModal();
+ dlg.scrollTop=0;
+}
+function closeDialog(){if(dlg.open)dlg.close();}
+dlg.addEventListener('close',()=>{if(!dlg.open){document.body.appendChild($('#toast'));pendingForm=null;}});
+
+function options(list,selected,blank){
+ let result=blank!==undefined?'<option value="">'+esc(blank)+'</option>':'';
+ return result+list.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(v)+'</option>').join('');
+}
+function lowItems(){return db.items.filter(low).sort(byName);}
+function expiryItems(){return db.items.filter(expiring).sort((a,b)=>a.expiry.localeCompare(b.expiry)||byName(a,b));}
+function tags(i){
+ let h='';
+ if(low(i))h+='<span class="tag low">'+(i.quantity===0?'已用完':'庫存不足')+'</span>';
+ if(i.expiry)h+='<span class="tag '+expiryClass(i)+'">'+esc(i.expiry)+' · '+esc(expiryText(i))+'</span>';
+ if(i.isSample)h+='<span class="tag sample">範例</span>';
+ return h;
+}
+function itemCard(i){
+ const id=esc(i.id);
+ return '<article class="panel item" id="item-'+id+'" data-item-id="'+id+'">'+
+ '<div><button class="item-name" data-action="edit" data-id="'+id+'">'+esc(i.name)+'</button>'+
+ '<div class="hint">'+esc(categoryText(i))+' · '+esc(locationText(i))+'</div></div>'+
+ '<div class="tags">'+tags(i)+'</div>'+
+ (i.note?'<p class="note">'+esc(i.note)+'</p>':'')+
+ '<div class="controls">'+
+ '<button class="step" data-action="minus" data-id="'+id+'" aria-label="'+esc(i.name)+' 減少 1" '+(i.quantity<=0?'disabled':'')+'>−1</button>'+
+ '<button class="step plus" data-action="plus" data-id="'+id+'" aria-label="'+esc(i.name)+' 增加 1">+1</button>'+
+ '<div class="qty" aria-label="目前數量">'+i.quantity+'<small>'+esc(i.unit)+'</small></div>'+
+ '<button class="step more" data-action="bulk" data-id="'+id+'" aria-label="'+esc(i.name)+' 增加多個">+N</button></div>'+
+ '<div class="hint">低庫存警戒：'+i.minQuantity+' '+esc(i.unit)+'或更少</div>'+
+ '<div class="item-foot"><button class="btn small" data-action="history" data-id="'+id+'">異動紀錄</button><button class="btn small" data-action="edit" data-id="'+id+'">編輯</button><button class="btn small danger" data-action="delete" data-id="'+id+'">刪除</button></div>'+
+ '</article>';
+}
+function shopRows(limit){
+ const list=lowItems();
+ if(!list.length)return '<p class="hint">目前沒有庫存不足的物品，暫時不用補貨。</p>';
+ return '<div>'+list.slice(0,limit||list.length).map(i=>
+ '<div class="shop-row"><div class="grow"><strong>'+esc(i.name)+'</strong><div class="hint">現有 '+i.quantity+' '+esc(i.unit)+' · 建議購買 '+buyAmount(i)+' '+esc(i.unit)+'</div></div>'+
+ '<button class="btn small no-print" data-action="bulk" data-id="'+esc(i.id)+'">補貨</button></div>').join('')+'</div>';
+}
+function shoppingText(){
+ return '購物清單\n'+lowItems().map(i=>'□ '+i.name+' '+buyAmount(i)+i.unit+'（目前剩 '+i.quantity+i.unit+'）').join('\n');
+}
+function emptyInventory(){return '<div class="empty"><p>目前還沒有物品。</p><p>點選「新增」，記下家裡的第一樣備用品。</p><button class="btn primary" style="margin-top:14px" data-action="add">＋ 新增物品</button></div>';}
+function homeHTML(){
+ const lo=lowItems(),ex=expiryItems();
+ let h='<div class="page-title"><h2>家裡的庫存</h2><p class="hint">先看看快用完、快到期的東西，再依需要補貨。</p></div>';
+ h+='<div class="stats">'+
+ '<button class="stat total" data-action="filter-status" data-status=""><div class="label">物品種類</div><div class="num">'+db.items.length+'<small>種</small></div></button>'+
+ '<div class="stat"><div class="label">存放位置</div><div class="num">'+new Set(db.items.map(i=>i.location)).size+'<small>處</small></div></div>'+
+ '<button class="stat warn" data-action="filter-status" data-status="low"><div class="label">庫存不足</div><div class="num">'+lo.length+'<small>種</small></div></button>'+
+ '<button class="stat expiry" data-action="filter-status" data-status="expiry"><div class="label">已過期或 30 天內到期</div><div class="num">'+ex.length+'<small>種</small></div></button></div>';
+ h+='<div class="home-grid"><div class="stack" style="gap:22px">';
+ h+='<section><div class="section-head"><h2>需要補貨（'+lo.length+'）</h2></div><div class="alerts">';
+ h+=lo.length?lo.map(i=>'<div class="alert low"><button class="alert-text" data-action="focus" data-id="'+esc(i.id)+'"><strong>'+esc(i.name)+'</strong><span>剩 '+i.quantity+' '+esc(i.unit)+' · 警戒值 '+i.minQuantity+' '+esc(i.unit)+' · '+esc(locationText(i))+'</span></button><button class="btn small" data-action="bulk" data-id="'+esc(i.id)+'">補貨</button></div>').join(''):'<div class="empty">所有物品的庫存都足夠。</div>';
+ h+='</div></section><section><div class="section-head"><h2>期限提醒（'+ex.length+'）</h2></div><div class="alerts">';
+ h+=ex.length?ex.map(i=>'<div class="alert info exp '+expiryClass(i)+'"><button class="alert-text" data-action="focus" data-id="'+esc(i.id)+'"><strong>'+esc(i.name)+'</strong><span>'+esc(i.expiry)+' · '+esc(locationText(i))+' · '+i.quantity+' '+esc(i.unit)+'</span></button><span class="tag '+expiryClass(i)+'">'+esc(expiryText(i))+'</span></div>').join(''):'<div class="empty">沒有已過期或 30 天內到期的物品。</div>';
+ h+='</div></section></div><div class="stack" style="gap:22px">';
+ h+='<section class="panel"><div class="section-head"><h2>購物清單</h2><button class="btn small no-print" data-action="copy" '+(lo.length?'':'disabled')+'>複製清單</button></div>'+shopRows(5)+(lo.length>5?'<button class="btn full" style="margin-top:12px" data-action="nav" data-view="shop">查看全部 '+lo.length+' 項</button>':'')+'</section>';
+ h+='<section><div class="section-head"><h2>最近更新</h2><button class="btn small ghost" data-action="filter-status" data-status="">查看全部</button></div>';
+ const recent=[...db.items].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,3);
+ h+=recent.length?'<div class="stack" id="recentItems">'+recent.map(itemCard).join('')+'</div>':emptyInventory();
+ h+='</section></div></div>';
+ return h;
+}
+function filteredItems(){
+ const q=norm(filters.q);
+ const list=db.items.filter(i=>{
+  if(q&&!norm([i.name,i.category,i.location,i.note].join(' ')).includes(q))return false;
+  if(filters.category!==null&&i.category!==filters.category)return false;
+  if(filters.location!==null&&i.location!==filters.location)return false;
+  if(filters.status==='low'&&!low(i))return false;
+  if(filters.status==='expiry'&&!expiring(i))return false;
+  return true;
+ });
+ switch(filters.sort){
+ case 'name':list.sort(byName);break;
+ case 'qty':list.sort((a,b)=>a.quantity-b.quantity||byName(a,b));break;
+ case 'qty-desc':list.sort((a,b)=>b.quantity-a.quantity||byName(a,b));break;
+ case 'expiry':list.sort((a,b)=>(a.expiry||'9999-99-99').localeCompare(b.expiry||'9999-99-99')||byName(a,b));break;
+ default:list.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||byName(a,b));
+ }
+ return list;
+}
+function filterSelect(id,list,selected,all,blank){
+ let h='<select id="'+id+'" aria-label="'+esc(all)+'"><option value="*">'+esc(all)+'</option>';
+ for(const v of list)h+='<option value="='+esc(v)+'" '+(selected===v?'selected':'')+'>'+esc(v)+'</option>';
+ h+='<option value="=" '+(selected===''?'selected':'')+'>'+esc(blank)+'</option></select>';
+ return h;
+}
+function inventoryHTML(){
+ const sorts=[['recent','最近更新'],['name','名稱'],['qty','數量：少到多'],['qty-desc','數量：多到少'],['expiry','有效期限：近到遠']];
+ return '<div class="page-title"><h2>所有物品</h2><p class="hint">搜尋或篩選物品，直接按 +1／−1 更新庫存。</p></div>'+
+ '<div class="filters"><input class="search" id="search" type="search" placeholder="搜尋名稱、備註或位置" aria-label="搜尋物品" value="'+esc(filters.q)+'">'+
+ filterSelect('filterCategory',db.categories,filters.category,'所有分類','未分類')+
+ filterSelect('filterLocation',db.locations,filters.location,'所有位置','未指定位置')+
+ '<select id="sort" aria-label="排序">'+sorts.map(([v,l])=>'<option value="'+v+'" '+(filters.sort===v?'selected':'')+'>'+l+'</option>').join('')+'</select>'+
+ '<button class="btn" data-action="reset-filters">清除篩選</button></div>'+
+ '<div class="between" style="margin-bottom:12px"><p class="hint" id="resultCount"></p><select id="filterStatus" style="width:auto;max-width:65%" aria-label="庫存狀態">'+
+ [['','所有狀態'],['low','庫存不足'],['expiry','期限提醒']].map(([v,l])=>'<option value="'+v+'" '+(filters.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select></div><div id="itemResults"></div>';
+}
+function renderResults(){
+ const box=$('#itemResults');if(!box)return;
+ const list=filteredItems();
+ $('#resultCount').textContent='顯示 '+list.length+' ／ '+db.items.length+' 種物品';
+ box.innerHTML=list.length?'<div class="grid">'+list.map(itemCard).join('')+'</div>':db.items.length?'<div class="empty">找不到符合條件的物品，請調整搜尋或篩選條件。</div>':emptyInventory();
+}
+function manageHTML(k){
+ const field=ITEM_FIELD[k];
+ return '<details class="panel" data-manage="'+k+'"><summary>'+LIST_LABELS[k]+'（'+db[k].length+'）</summary><p class="hint">新增、改名或刪除'+LIST_LABELS[k]+'。改名會同步更新使用中的物品。</p><div>'+
+ db[k].map((v,n)=>'<div class="manage-row"><span>'+esc(v)+' <small class="muted">（'+db.items.filter(i=>i[field]===v).length+'）</small></span><button class="btn small" data-action="rename-option" data-list="'+k+'" data-value="'+esc(v)+'">改名</button><button class="btn small danger" data-action="delete-option" data-list="'+k+'" data-value="'+esc(v)+'">刪除</button></div>').join('')+
+ '</div><form data-form="add-option" data-list="'+k+'" class="row" style="margin-top:12px;flex-wrap:nowrap"><input name="value" maxlength="60" required aria-label="新增'+LIST_LABELS[k]+'" placeholder="新增'+LIST_LABELS[k]+'"><button class="btn primary" type="submit">新增</button></form></details>';
+}
+function settingsHTML(){
+ return '<div class="page-title"><h2>設定與備份</h2><p class="hint">管理分類、單位與存放位置，並定期備份資料。</p></div><div class="stack">'+
+ ['categories','units','locations'].map(manageHTML).join('')+
+ '<section class="panel stack"><h2>資料匯出與匯入</h2><p class="hint">測試版的資料只存在這台裝置的這個瀏覽器，手機與電腦不會自動同步。清除瀏覽器資料會刪除庫存，請定期下載 JSON 備份。</p>'+
+ '<div class="row"><button class="btn primary" data-action="export-json">下載 JSON 完整備份</button><button class="btn" data-action="import-json">從 JSON 還原</button></div>'+
+ '<p class="hint">JSON 包含所有物品、分類、單位、位置與異動紀錄。</p>'+
+ '<div class="row"><button class="btn" data-action="export-csv">匯出 CSV</button><button class="btn" data-action="import-csv">匯入 CSV</button></div>'+
+ '<p class="hint">CSV 可用 Excel 編輯，但不包含異動紀錄。匯入時可選擇更新同名物品或取代全部物品。</p></section>'+
+ '<section class="panel stack"><h2>加到手機主畫面</h2><p class="hint">iPhone：用 Safari 開啟，點「分享」→「加入主畫面」。</p><p class="hint">Android：用 Chrome 開啟，點選單 →「加到主畫面」或「安裝應用程式」。</p></section>'+
+ '<section class="panel stack"><h2>清除資料</h2><div class="row">'+(db.items.some(i=>i.isSample)?'<button class="btn" data-action="clear-samples">清除範例資料</button>':'')+'<button class="btn danger" data-action="clear-all">刪除所有物品</button></div></section></div>';
+}
+function render(){
+ const active=document.activeElement;
+ let focusSelector=null;
+ if(active&&app.contains(active)){
+  if(active.id)focusSelector='#'+CSS.escape(active.id);
+  else if(active.dataset.action&&active.dataset.id)focusSelector='[data-action="'+CSS.escape(active.dataset.action)+'"][data-id="'+CSS.escape(active.dataset.id)+'"]';
+ }
+ const opened=[...app.querySelectorAll('details[open][data-manage]')].map(d=>d.dataset.manage);
+ const drafts=[...app.querySelectorAll('form[data-form=add-option]')].map(f=>[f.dataset.list,f.elements.value.value]);
+ if(filters.category!==null&&filters.category!==''&&!db.categories.includes(filters.category))filters.category=null;
+ if(filters.location!==null&&filters.location!==''&&!db.locations.includes(filters.location))filters.location=null;
+ const y=window.scrollY;
+ let h='';
+ if(loadProblem)h+='<div class="banner" style="background:var(--red-bg);flex-direction:column;align-items:stretch"><strong>無法讀取瀏覽器中的庫存資料</strong><span>原資料尚未被覆蓋。請確認瀏覽器允許儲存資料，或下載原始資料後重設。</span><div class="row"><button class="btn" data-action="download-raw">下載原始資料</button><button class="btn" data-action="import-json">從 JSON 還原</button><button class="btn danger" data-action="reset-corrupt">重設資料</button></div></div>';
+ const samples=db.items.filter(i=>i.isSample).length;
+ if(samples&&!loadProblem)h+='<div class="banner"><span>試試 '+samples+' 項範例物品。<br>清除後仍保留自己的物品。</span><button class="btn small" data-action="clear-samples">清除範例資料</button></div>';
+ if(view==='home')h+=homeHTML();
+ else if(view==='items')h+=inventoryHTML();
+ else if(view==='shop')h+='<div class="page-title"><h2>購物清單</h2><p class="hint">自動列出數量小於或等於警戒值的物品。補貨後若庫存充足，就會從清單移除。</p></div><section class="panel"><div class="section-head"><h2>待購買（'+lowItems().length+'）</h2><button class="btn primary no-print" data-action="copy" '+(lowItems().length?'':'disabled')+'>複製清單</button></div>'+shopRows()+'</section><p class="hint" style="margin-top:12px">建議購買量為補到剛好高於警戒值的數量，可依實際需要調整。</p>';
+ else h+=settingsHTML();
+ app.innerHTML=h+'<footer>資料自動儲存在目前的瀏覽器 · 測試版</footer>';
+ if(view==='items')renderResults();
+ for(const k of opened){const d=app.querySelector('details[data-manage="'+k+'"]');if(d)d.open=true;}
+ for(const [k,v] of drafts){const f=app.querySelector('form[data-form=add-option][data-list="'+k+'"]');if(f)f.elements.value.value=v;}
+ document.querySelectorAll('.nav [data-view]').forEach(b=>{const on=b.dataset.view===view;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+ const count=lowItems().length;$('#shopCount').textContent=count;$('#shopCount').hidden=!count;
+ window.scrollTo(0,y);
+ if(focusSelector){const el=app.querySelector(focusSelector);if(el)el.focus({preventScroll:true});}
+}
+function navigate(v){view=v;render();window.scrollTo(0,0);}
+
+function itemForm(id=null){
+ const i=id?getItem(id):null;
+ if(id&&!i)return toast('這個物品已被刪除');
+ const defaultCategory=db.categories.includes('其他')?'其他':(db.categories[0]||'');
+ const defaultUnit=db.units.includes('個')?'個':(db.units[0]||'個');
+ const data=i||{name:'',category:defaultCategory,quantity:1,unit:defaultUnit,location:'',minQuantity:1,expiry:'',note:''};
+ const units=db.units.length?db.units:['個'];
+ pendingForm={id,duplicate:null};
+ openDialog(i?'編輯物品':'快速新增物品',
+ '<p class="hint" style="margin-bottom:14px">'+(i?'修改後按下儲存；數量變更會記錄在異動紀錄中。':'只要輸入名稱就能新增，其他欄位已帶入預設值。')+'</p>'+
+ '<form id="itemForm" data-form="item" autocomplete="off"><div class="form-grid">'+
+ '<div class="span"><label class="field" for="fName">物品名稱 *</label><input id="fName" name="name" required maxlength="100" placeholder="例如：抽取式衛生紙" value="'+esc(data.name)+'" autocomplete="off" style="margin-top:5px"><div id="suggestions"></div></div>'+
+ '<div class="span duplicate" id="duplicate"></div>'+
+ '<label class="field">數量<input id="fQuantity" name="quantity" type="number" inputmode="decimal" min="0" max="1000000" step="0.001" required value="'+data.quantity+'"></label>'+
+ '<label class="field">單位<select id="fUnit" name="unit">'+options(units,data.unit)+'</select></label>'+
+ '<label class="field">分類<select id="fCategory" name="category">'+options(db.categories,data.category,'未分類')+'</select></label>'+
+ '<label class="field">存放位置<select id="fLocation" name="location">'+options(db.locations,data.location,'未指定位置')+'</select></label>'+
+ '<label class="field">低庫存警戒值<input id="fMin" name="minQuantity" type="number" inputmode="decimal" min="0" max="1000000" step="0.001" required value="'+data.minQuantity+'"></label>'+
+ '<label class="field">有效期限（選填）<input id="fExpiry" name="expiry" type="date" min="0001-01-01" max="9999-12-31" value="'+esc(data.expiry)+'"></label>'+
+ '<label class="field span">備註（選填）<textarea id="fNote" name="note" maxlength="1000" rows="2" placeholder="品牌、尺寸或其他說明">'+esc(data.note)+'</textarea></label>'+
+ '</div><div id="duplicateChoice"></div><div class="form-actions"><button type="button" class="btn" data-action="close">取消</button>'+
+ (i?'':'<button class="btn" type="submit" name="again" value="1" id="saveAgain">連續新增</button>')+
+ '<button class="btn primary" type="submit" id="saveItem">'+(i?'儲存變更':'新增物品')+'</button></div>'+
+ (i?'':'<p class="hint" style="margin-top:10px">分類、單位或位置沒有想要的選項時，可到「設定」新增。</p>')+'</form>');
+ updateDuplicate();
+ if(!i&&window.matchMedia('(min-width:700px)').matches)$('#fName').focus();
+ else dlg.querySelector('.close').focus({preventScroll:true});
+}
+function currentDuplicate(){
+ if(!pendingForm||pendingForm.id||!$('#fName'))return null;
+ return findName($('#fName').value)||null;
+}
+function updateDuplicate(){
+ if(!pendingForm||!$('#duplicate'))return;
+ const ex=currentDuplicate();
+ if(document.activeElement?.id==='fName'||ex){
+  const matched=ex?ex.id:null;
+  if(matched!==(pendingForm.matched||null)){
+   if(ex){
+    $('#fCategory').value=ex.category;$('#fUnit').value=ex.unit;$('#fLocation').value=ex.location;$('#fMin').value=ex.minQuantity;
+   }
+   pendingForm.matched=matched;
+  }
+ }
+ const d=$('#duplicate');
+ d.textContent=ex?'「'+ex.name+'」已存在，目前有 '+ex.quantity+' '+ex.unit+'。新增數量會以「'+ex.unit+'」計算，儲存時可選擇增加到原有庫存。':'';
+ $('#duplicateChoice').innerHTML='';
+}
+function updateSuggestions(){
+ const input=$('#fName');if(!input||!pendingForm||pendingForm.id)return;
+ const q=norm(input.value);
+ const list=q?db.items.filter(i=>norm(i.name).includes(q)).sort(byName).slice(0,5):[];
+ const exact=currentDuplicate();
+ $('#suggestions').innerHTML=list.length&&!(exact&&list.length===1)?'<div class="suggestions">'+list.map(i=>'<button type="button" data-action="suggest" data-id="'+esc(i.id)+'">'+esc(i.name)+'<small>'+i.quantity+' '+esc(i.unit)+' · '+esc(locationText(i))+'</small></button>').join('')+'</div>':'';
+}
+function selectSuggestion(id){
+ const i=getItem(id);if(!i)return;
+ $('#fName').value=i.name;$('#fCategory').value=i.category;$('#fUnit').value=i.unit;$('#fLocation').value=i.location;$('#fMin').value=i.minQuantity;
+ $('#suggestions').innerHTML='';updateDuplicate();$('#fQuantity').focus();$('#fQuantity').select();
+}
+function readItemForm(){
+ const f=$('#itemForm');
+ const expiry=f.elements.expiry.value;
+ if(!validDate(expiry))fail('有效期限格式不正確');
+ return {name:str(f.elements.name.value,'物品名稱',100,true),quantity:num(f.elements.quantity.value,'數量'),unit:str(f.elements.unit.value,'單位',60,true),category:f.elements.category.value,location:f.elements.location.value,minQuantity:num(f.elements.minQuantity.value,'低庫存警戒值'),expiry,note:str(f.elements.note.value,'備註',1000)};
+}
+function addFieldsToLists(data,v){
+ if(v.category&&!data.categories.includes(v.category))fail('分類已被刪除，請重新選擇');
+ if(v.location&&!data.locations.includes(v.location))fail('存放位置已被刪除，請重新選擇');
+ if(!data.units.includes(v.unit)){
+  if(!data.units.length&&v.unit==='個')data.units.push(v.unit);
+  else fail('單位已被刪除，請重新選擇');
+ }
+}
+function makeItem(v,reason='新增物品'){
+ const t=now();
+ return {id:uid(),...v,isSample:false,createdAt:t,updatedAt:t,history:[{at:t,delta:v.quantity,quantity:v.quantity,reason}]};
+}
+function finishForm(again,message){
+ if(again){itemForm();$('#fName').focus();}
+ else closeDialog();
+ toast(message);
+}
+function confirmMerge(again){
+ try{
+  if(!pendingForm?.duplicate)return;
+  const v=readItemForm();
+  const id=pendingForm.duplicate;
+  commit(data=>{
+   const i=must(data,id);
+   if(norm(i.name)!==norm(v.name))fail('物品名稱已變更，請重新操作');
+   if(v.quantity<=0)fail('增加數量必須大於 0');
+   if(v.unit!==i.unit)fail('單位不同，請將單位改為「'+i.unit+'」並輸入對應數量');
+   record(i,i.quantity+v.quantity,'補充庫存');
+   if(v.expiry)i.expiry=v.expiry;
+   if(v.note)i.note=i.note?(v.note===i.note?i.note:i.note+'\n'+v.note):v.note;
+   if(i.note.length>1000)fail('合併後的備註超過 1000 個字，請縮短備註');
+  });
+  const i=getItem(id);render();
+  finishForm(again,'已將「'+i.name+'」增加到 '+i.quantity+' '+i.unit);
+ }catch(e){showError(e.message);}
+}
+function submitItem(e){
+ e.preventDefault();
+ try{
+  const v=readItemForm(),id=pendingForm.id;
+  const again=e.submitter?.id==='saveAgain';
+  if(!id){
+   const ex=findName(v.name);
+   if(ex){
+    if(v.quantity<=0)fail('增加到現有物品的數量必須大於 0');
+    pendingForm.duplicate=ex.id;
+    $('#suggestions').innerHTML='';
+    $('#duplicateChoice').innerHTML='<div class="duplicate" style="margin-top:14px"><p>要在「'+esc(ex.name)+'」增加 '+v.quantity+' '+esc(v.unit)+' 嗎？</p><p>保留原有分類、位置與警戒值；若這次填了有效期限，會改用新填的日期。</p>'+
+    (v.unit!==ex.unit?'<p>原物品單位是「'+esc(ex.unit)+'」，請先改成相同單位。</p>':'')+
+    '<div class="form-actions"><button type="button" class="btn primary" data-action="merge" data-again="'+(again?'1':'0')+'">增加到 '+round(ex.quantity+v.quantity)+' '+esc(ex.unit)+'</button></div></div>';
+    $('#duplicateChoice').scrollIntoView({block:'nearest'});
+    return;
+   }
+  }
+  commit(data=>{
+   addFieldsToLists(data,v);
+   const duplicate=findName(v.name,data);
+   if(duplicate&&duplicate.id!==id)fail('已有相同名稱的物品，請使用其他名稱');
+   if(id){
+    const i=must(data,id);
+    const previous=i.quantity;
+    Object.assign(i,v,{quantity:previous});
+    if(previous!==v.quantity)record(i,v.quantity,'手動編輯數量');
+    else i.updatedAt=now();
+   }else data.items.push(makeItem(v));
+  });
+  render();finishForm(again,id?'已儲存變更':'已新增「'+v.name+'」');
+ }catch(err){showError(err.message);}
+}
+function adjust(id,delta,reason='調整庫存'){
+ return mutate(data=>{
+  const i=must(data,id);
+  if(delta<0&&i.quantity<=0)fail('庫存已經是 0');
+  record(i,Math.max(0,i.quantity+delta),reason);
+ });
+}
+function bulkForm(id){
+ const i=getItem(id);if(!i)return;
+ pendingForm=null;
+ openDialog('補充庫存：'+i.name,'<p class="hint">目前有 '+i.quantity+' '+esc(i.unit)+'。選擇或輸入這次增加的數量。</p>'+
+ '<div class="presets">'+[2,3,5,6,12].map(n=>'<button type="button" class="btn" data-action="preset" data-value="'+n+'">+'+n+'</button>').join('')+'</div>'+
+ '<form data-form="bulk" data-id="'+esc(id)+'"><div class="stack"><label class="field">增加數量（'+esc(i.unit)+'）<input id="bulkAmount" name="amount" type="number" inputmode="decimal" min="0.001" max="1000000" step="0.001" required value="'+buyAmount(i)+'"></label>'+
+ '<label class="field">更新有效期限（選填）<input id="bulkExpiry" type="date" name="expiry" value=""></label><p class="hint">'+(i.expiry?'目前有效期限：'+esc(i.expiry)+'。':'')+'留空會保留原本的有效期限。</p></div>'+
+ '<div class="form-actions"><button type="button" class="btn" data-action="close">取消</button><button class="btn primary" type="submit">確認補充</button></div></form>');
+}
+function historyDialog(id){
+ const i=getItem(id);if(!i)return;
+ const hs=[...i.history].reverse();
+ openDialog(i.name+'的異動紀錄','<p class="hint" style="margin-bottom:8px">最新的紀錄在最上方，時間為台灣時間。目前庫存：'+i.quantity+' '+esc(i.unit)+'。</p><ol class="history">'+hs.map(h=>'<li><div><strong>'+esc(h.reason||'庫存異動')+'</strong><div class="hint">'+esc(fmtTime(h.at))+'</div></div><div style="text-align:right"><span class="delta '+(h.delta<0?'neg':'')+'">'+(h.delta>0?'+':'')+h.delta+' '+esc(i.unit)+'</span><div class="hint">剩餘 '+h.quantity+' '+esc(i.unit)+'</div></div></li>').join('')+'</ol><div style="margin-top:16px">'+(i.isSample?'<button class="btn full" data-action="keep-sample" data-id="'+esc(id)+'">保留為我的物品</button><p class="hint" style="margin-top:6px">移除此物品的範例標記，清除範例資料時就會保留它。</p>':'')+'</div>');
+}
+function renameOption(k,v){
+ pendingForm=null;
+ openDialog('修改'+LIST_LABELS[k]+'名稱','<form data-form="rename-option" data-list="'+k+'" data-value="'+esc(v)+'"><label class="field">新名稱<input id="renameValue" name="value" required maxlength="60" value="'+esc(v)+'"></label><div class="form-actions"><button type="button" class="btn" data-action="close">取消</button><button class="btn primary" type="submit">儲存</button></div></form>');
+ $('#renameValue').focus();$('#renameValue').select();
+}
+function deleteOption(k,v){
+ const field=ITEM_FIELD[k],used=db.items.filter(i=>i[field]===v).length;
+ pendingForm=null;
+ let body='<p style="margin-bottom:14px;overflow-wrap:anywhere">確定要刪除'+LIST_LABELS[k]+'「'+esc(v)+'」嗎？'+(used?'目前有 '+used+' 種物品使用中。':'')+'</p>';
+ if(used){
+  const alternatives=db[k].filter(x=>x!==v);
+  if(k==='units'&&!alternatives.length)return toast('請先新增其他單位，再刪除這個使用中的單位');
+  const selected=k==='categories'&&alternatives.includes('其他')?'其他':k==='units'?alternatives[0]:'';
+  body+='<label class="field">將這些物品改為<select id="replacement" name="replacement">'+options(alternatives,selected,k==='units'?undefined:k==='categories'?'未分類':'未指定位置')+'</select></label>';
+ }
+ openDialog('刪除'+LIST_LABELS[k],'<form data-form="delete-option" data-list="'+k+'" data-value="'+esc(v)+'">'+body+'<div class="form-actions"><button type="button" class="btn" data-action="close">取消</button><button class="btn danger" type="submit">確認刪除</button></div></form>');
+}
+
+function download(content,name,type){
+ const blob=new Blob([content],{type});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const CSV_COLUMNS=[['name','名稱'],['category','分類'],['quantity','數量'],['unit','單位'],['location','存放位置'],['minQuantity','低庫存警戒值'],['expiry','有效期限'],['note','備註']];
+// Prefix spreadsheet formulas and preserve the original value on reimport.
+function csvSafe(v){
+ const s=String(v??'');
+ return /^[\s]*[=+\-@]/.test(s)||s.startsWith("'")?"'"+s:s;
+}
+function csvUnsafe(s){
+ if(s.startsWith("'")){
+  const rest=s.slice(1);
+  if(/^[\s]*[=+\-@]/.test(rest)||rest.startsWith("'"))return rest;
+ }
+ return s;
+}
+function csvCell(v,isText=true){
+ const s=isText?csvSafe(v):String(v??'');
+ return '"'+s.replace(/"/g,'""')+'"';
+}
+function exportCSV(){
+ const lines=[CSV_COLUMNS.map(c=>csvCell(c[1])).join(',')];
+ for(const i of db.items)lines.push(CSV_COLUMNS.map(([k])=>csvCell(i[k],k!=='quantity'&&k!=='minQuantity')).join(','));
+ download('\ufeff'+lines.join('\r\n')+'\r\n','家庭庫存-'+today()+'.csv','text/csv;charset=utf-8');
+ toast('已匯出 CSV');
+}
+function parseCSV(text){
+ text=text.replace(/^\ufeff/,'');
+ const rows=[];let row=[],cell='',quoted=false,closed=false;
+ for(let n=0;n<text.length;n++){
+  const c=text[n];
+  if(quoted){
+   if(c==='"'){if(text[n+1]==='"'){cell+='"';n++;}else{quoted=false;closed=true;}}
+   else cell+=c;
+  }else if(c==='"'){
+   if(cell!==''||closed)fail('CSV 引號格式不正確');
+   quoted=true;
+  }else if(c===','){row.push(cell);cell='';closed=false;}
+  else if(c==='\n'||c==='\r'){
+   if(c==='\r'&&text[n+1]==='\n')n++;
+   row.push(cell);rows.push(row);row=[];cell='';closed=false;
+  }else{
+   if(closed)fail('CSV 引號後有多餘字元');
+   cell+=c;
+  }
+ }
+ if(quoted)fail('CSV 有未結束的引號');
+ if(cell!==''||row.length||closed){row.push(cell);rows.push(row);}
+ return rows.filter(r=>r.some(c=>c.trim()!==''));
+}
+function csvItems(text,base){
+ const rows=parseCSV(text);
+ if(rows.length<2)fail('CSV 沒有可匯入的物品');
+ const header=rows[0].map(h=>h.trim());
+ const indexes={};
+ for(const [k,label] of CSV_COLUMNS){
+  const found=header.map((h,n)=>h===label||h===k?n:-1).filter(n=>n>=0);
+  if(found.length>1)fail('CSV 欄位重複：'+label);
+  indexes[k]=found.length?found[0]:-1;
+ }
+ if(indexes.name<0||indexes.quantity<0)fail('CSV 至少需要「名稱」和「數量」欄位');
+ const seen=new Set();
+ return rows.slice(1).map((r,n)=>{
+  try{
+   if(r.length>header.length)fail('欄位數比標題多');
+   const get=k=>indexes[k]<0?'':csvUnsafe(r[indexes[k]]??'').trim();
+   const name=str(get('name'),'物品名稱',100,true);
+   if(seen.has(norm(name)))fail('檔案內有重複物品：'+name);
+   seen.add(norm(name));
+   const expiry=get('expiry');
+   if(!validDate(expiry))fail('有效期限請使用 YYYY-MM-DD');
+   const v={name,category:str(get('category'),'分類',60),quantity:num(get('quantity'),'數量'),unit:str(get('unit'),'單位',60)||'個',location:str(get('location'),'存放位置',60),minQuantity:get('minQuantity')===''?1:num(get('minQuantity'),'低庫存警戒值'),expiry,note:str(get('note'),'備註',1000)};
+   if(indexes.category<0)v.category=base.categories.includes('其他')?'其他':'';
+   return v;
+  }catch(e){fail('第 '+(n+1)+' 筆資料：'+e.message);}
+ });
+}
+function importCSVData(items,mode){
+ commit(data=>{
+  if(mode==='replace')data.items=[];
+  for(const raw of items){
+   const v={...raw};
+   for(const [k,f] of Object.entries(ITEM_FIELD)){
+    if(!v[f])continue;
+    const existing=data[k].find(x=>norm(x)===norm(v[f]));
+    if(existing)v[f]=existing;else data[k].push(v[f]);
+   }
+   const ex=findName(v.name,data);
+   if(ex){
+    const previous=ex.quantity;
+    Object.assign(ex,v,{quantity:previous});
+    if(previous!==v.quantity)record(ex,v.quantity,'CSV 匯入');
+    else ex.updatedAt=now();
+    ex.isSample=false;
+   }else data.items.push(makeItem(v,'CSV 匯入'));
+  }
+ });
+ render();closeDialog();toast('已匯入 '+items.length+' 種物品');
+}
+let pendingImport=null;
+async function readImport(file,type){
+ if(!file)return;
+ try{
+  if(file.size>5*1024*1024)fail('檔案太大，請選擇 5 MB 以內的檔案');
+  const text=await file.text();
+  if(type==='json'){
+   let parsed;
+   try{parsed=JSON.parse(text.replace(/^\ufeff/,''));}catch(e){fail('無法讀取 JSON，檔案格式不正確');}
+   const data=validate(parsed);
+   pendingImport={type,data};
+   openDialog('從 JSON 還原','<p>備份中有 '+data.items.length+' 種物品。還原會取代目前所有物品、設定及異動紀錄。</p><p class="hint" style="margin-top:10px">如需保留目前資料，請先取消並下載備份。</p><div class="form-actions"><button class="btn" data-action="close">取消</button><button class="btn danger" data-action="confirm-import">確認還原</button></div>');
+  }else{
+   if(loadProblem)fail('請先重設或還原資料');
+   const items=csvItems(text,db);
+   pendingImport={type,items};
+   openDialog('匯入 CSV','<p style="margin-bottom:14px">已讀取 '+items.length+' 種物品，請選擇匯入方式。</p><div class="stack"><label class="choice"><input type="radio" name="importMode" value="merge" checked><span><strong>合併匯入</strong><br><span class="hint">新增檔案中的物品，同名物品以檔案內容更新（包含數量），保留其他現有物品。</span></span></label><label class="choice"><input type="radio" name="importMode" value="replace"><span><strong>取代全部物品</strong><br><span class="hint">刪除目前所有物品及異動紀錄，只保留檔案中的物品。</span></span></label></div><div class="form-actions"><button class="btn" data-action="close">取消</button><button class="btn primary" data-action="confirm-import">確認匯入</button></div>');
+  }
+ }catch(e){showError(e.message);}
+ finally{$('#csvFile').value='';$('#jsonFile').value='';}
+}
+$('#csvFile').addEventListener('change',e=>readImport(e.target.files[0],'csv'));
+$('#jsonFile').addEventListener('change',e=>readImport(e.target.files[0],'json'));
+
+async function copyShopping(){
+ const text=shoppingText();
+ try{
+  if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(text);
+  else throw new Error('fallback');
+  toast('已複製購物清單');
+ }catch(e){
+  const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+  let ok=false;try{ok=document.execCommand('copy');}catch(_){}
+  ta.remove();
+  if(ok)toast('已複製購物清單');
+  else openDialog('複製購物清單','<p class="hint">請選取下方文字並複製。</p><textarea id="copyFallback" readonly aria-label="購物清單內容" style="min-height:180px;margin-top:10px">'+esc(text)+'</textarea>');
+ }
+}
+function resetFilters(){filters={q:'',category:null,location:null,sort:filters.sort,status:''};}
+
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-action]');
+ if(!b)return;
+ const {action,id,list,value}=b.dataset;
+ try{
+ switch(action){
+ case 'nav':navigate(b.dataset.view);break;
+ case 'add':itemForm();break;
+ case 'close':closeDialog();break;
+ case 'edit':itemForm(id);break;
+ case 'plus':adjust(id,1,'增加庫存');break;
+ case 'minus':adjust(id,-1,'使用庫存');break;
+ case 'bulk':bulkForm(id);break;
+ case 'preset':$('#bulkAmount').value=value;$('#dialogError').textContent='';break;
+ case 'suggest':selectSuggestion(id);break;
+ case 'merge':confirmMerge(b.dataset.again==='1');break;
+ case 'history':historyDialog(id);break;
+ case 'keep-sample':if(mutate(d=>{must(d,id).isSample=false;})){closeDialog();toast('已保留為我的物品');}break;
+ case 'delete':{
+  const i=getItem(id);if(!i)break;
+  if(confirm('確定要刪除「'+i.name+'」及其異動紀錄嗎？'))mutate(d=>{must(d,id);d.items=d.items.filter(x=>x.id!==id);},'已刪除「'+i.name+'」');
+  break;
+ }
+ case 'clear-samples':{
+  const n=db.items.filter(i=>i.isSample).length;
+  if(confirm('確定要清除 '+n+' 項標示為「範例」的物品嗎？這些範例的修改也會一併刪除，自行新增的物品會保留。'))mutate(d=>{d.items=d.items.filter(i=>!i.isSample);},'已清除範例資料');
+  break;
+ }
+ case 'clear-all':
+  if(confirm('確定要刪除所有物品及異動紀錄嗎？此動作無法復原。'))mutate(d=>{d.items=[];},'已刪除所有物品');
+  break;
+ case 'copy':copyShopping();break;
+ case 'focus':{
+  const i=getItem(id);if(!i)break;
+  view='items';resetFilters();filters.q=i.name;render();window.scrollTo(0,0);
+  break;
+ }
+ case 'filter-status':view='items';resetFilters();filters.status=b.dataset.status;render();window.scrollTo(0,0);break;
+ case 'reset-filters':resetFilters();render();break;
+ case 'rename-option':renameOption(list,value);break;
+ case 'delete-option':deleteOption(list,value);break;
+ case 'export-json':
+  download(JSON.stringify({...db,exportedAt:now()},null,2),'家庭庫存備份-'+today()+'.json','application/json;charset=utf-8');toast('已下載 JSON 備份');break;
+ case 'import-json':$('#jsonFile').click();break;
+ case 'export-csv':exportCSV();break;
+ case 'import-csv':$('#csvFile').click();break;
+ case 'confirm-import':{
+  if(!pendingImport)break;
+  const p=pendingImport;
+  if(p.type==='csv')importCSVData(p.items,dlg.querySelector('input[name=importMode]:checked').value);
+  else{
+   const clean=validate(p.data);
+   try{localStorage.setItem(KEY,JSON.stringify(clean));}catch(err){fail('儲存失敗，未還原資料');}
+   db=clean;loadProblem=false;render();closeDialog();toast('已還原 JSON 備份');
+  }
+  pendingImport=null;break;
+ }
+ case 'download-raw':download(localStorage.getItem(KEY)||'','家庭庫存-原始資料.json','application/json');break;
+ case 'reset-corrupt':
+  if(confirm('確定要刪除無法讀取的原始資料，並建立空白庫存嗎？')){
+   const fresh=emptyDB();localStorage.setItem(KEY,JSON.stringify(fresh));db=fresh;loadProblem=false;render();toast('已重設資料');
+  }
+  break;
+ }
+ }catch(err){showError(err.message);}
+});
+
+document.addEventListener('submit',e=>{
+ const f=e.target;
+ if(f.dataset.form==='item'){submitItem(e);return;}
+ e.preventDefault();
+ try{
+ const k=f.dataset.list;
+ if(f.dataset.form==='bulk'){
+  const amount=num(f.elements.amount.value,'增加數量',{positive:true});
+  const expiry=f.elements.expiry.value;
+  if(!validDate(expiry))fail('有效期限格式不正確');
+  commit(d=>{const i=must(d,f.dataset.id);record(i,i.quantity+amount,'補充庫存');if(expiry)i.expiry=expiry;});
+  render();closeDialog();
+  const i=getItem(f.dataset.id);toast('「'+i.name+'」已增加到 '+i.quantity+' '+i.unit);
+ }else if(f.dataset.form==='add-option'){
+  const v=str(f.elements.value.value,LIST_LABELS[k],60,true);
+  commit(d=>{if(d[k].some(x=>norm(x)===norm(v)))fail('這個'+LIST_LABELS[k]+'已經存在');d[k].push(v);});
+  f.elements.value.value='';render();toast('已新增'+LIST_LABELS[k]);
+ }else if(f.dataset.form==='rename-option'){
+  const old=f.dataset.value,v=str(f.elements.value.value,LIST_LABELS[k],60,true),field=ITEM_FIELD[k];
+  commit(d=>{
+   const n=d[k].indexOf(old);if(n<0)fail('這個選項已被刪除');
+   if(d[k].some((x,j)=>j!==n&&norm(x)===norm(v)))fail('這個'+LIST_LABELS[k]+'已經存在');
+   d[k][n]=v;
+   d.items.forEach(i=>{if(i[field]===old){i[field]=v;i.updatedAt=now();}});
+  });
+  if((k==='categories'||k==='locations')&&filters[k==='categories'?'category':'location']===old)filters[k==='categories'?'category':'location']=v;
+  render();closeDialog();toast('已修改'+LIST_LABELS[k]);
+ }else if(f.dataset.form==='delete-option'){
+  const old=f.dataset.value,field=ITEM_FIELD[k];
+  const replacement=f.elements.replacement?f.elements.replacement.value:(k==='units'?null:'');
+  commit(d=>{
+   if(!d[k].includes(old))fail('這個選項已被刪除');
+   const used=d.items.filter(i=>i[field]===old);
+   if(used.length){
+    if(replacement===null)fail('還有物品使用這個單位，請重新操作');
+    if(replacement===old)fail('請選擇其他選項');
+    if(replacement&&!d[k].includes(replacement))fail('替代選項不存在');
+    used.forEach(i=>{i[field]=replacement;i.updatedAt=now();});
+   }
+   d[k]=d[k].filter(x=>x!==old);
+  });
+  render();closeDialog();toast('已刪除'+LIST_LABELS[k]);
+ }
+ }catch(err){showError(err.message);}
+});
+document.addEventListener('input',e=>{
+ if(e.target.id==='search'){filters.q=e.target.value;renderResults();}
+ if(e.target.closest('#itemForm')){
+  if(e.target.id==='fName')updateSuggestions();
+  updateDuplicate();
+ }
+});
+document.addEventListener('change',e=>{
+ const id=e.target.id,v=e.target.value;
+ if(id==='filterCategory')filters.category=v==='*'?null:v.slice(1);
+ else if(id==='filterLocation')filters.location=v==='*'?null:v.slice(1);
+ else if(id==='sort')filters.sort=v;
+ else if(id==='filterStatus')filters.status=v;
+ else return;
+ renderResults();
+});
+window.addEventListener('storage',e=>{
+ if(e.key!==KEY&&e.key!==null)return;
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw!==null){db=validate(JSON.parse(raw));loadProblem=false;render();}
+ }catch(err){console.error(err);}
+});
+let lastDay=today();
+function refreshDay(){if(today()!==lastDay){lastDay=today();render();}}
+setInterval(refreshDay,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDay();});
+render();
+</script>
+</body>
+</html>
