@@ -175,6 +175,38 @@ footer{margin-top:28px;text-align:center;color:var(--muted);font-size:13px}
  main{padding:0;max-width:none}
  body{background:#fff}
 }
+
+.reorder-list{display:flex;flex-direction:column;gap:8px;max-width:850px;margin:0 auto}
+.reorder-info{background:var(--soft);border-radius:14px;padding:12px 14px;font-size:14px;margin-bottom:4px}
+.reorder-info p+p{margin-top:5px}
+.order-row{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;min-height:72px}
+.drag-handle{width:44px;height:48px;border:1px solid var(--line);border-radius:10px;background:#f0f3e9;color:var(--green-dark);padding:0;display:grid;place-items:center;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.drag-handle:active{cursor:grabbing}
+.drag-handle svg{width:24px;height:24px;pointer-events:none}
+.order-name{min-width:0;overflow-wrap:anywhere}
+.order-name strong{display:block;line-height:1.35}
+.order-name span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.order-buttons{display:flex;gap:6px}
+.order-buttons .btn{min-width:64px;padding:6px 8px;white-space:nowrap;font-size:14px;color:var(--green-dark)}
+.order-row.dragging{opacity:.55;border-color:var(--green);background:var(--soft)}
+.order-row.drop-before::before,.order-row.drop-after::after{content:"";position:absolute;left:0;right:0;height:4px;background:var(--green);border-radius:4px;pointer-events:none}
+.order-row.drop-before::before{top:-6px}
+.order-row.drop-after::after{bottom:-6px}
+.reorder-bottom{margin-top:6px}
+@media(min-width:351px) and (max-width:699px){
+ .order-row{gap:6px;padding:7px;grid-template-columns:38px minmax(0,1fr) auto}
+ .drag-handle{width:38px}
+ .order-buttons{gap:4px}
+ .order-buttons .btn{min-width:57px;padding:5px 3px}
+}
+@media(max-width:350px){
+ .order-row{grid-template-columns:44px minmax(0,1fr);gap:6px 10px}
+ .order-name{grid-column:2;grid-row:1}
+ .drag-handle{grid-column:1;grid-row:1/3;height:100%;min-height:48px}
+ .order-buttons{grid-column:2;grid-row:2}
+ .order-buttons .btn{flex:1;min-height:44px}
+}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 </style>
 </head>
 <body>
@@ -198,6 +230,7 @@ footer{margin-top:28px;text-align:center;color:var(--muted);font-size:13px}
 <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
 <input type="file" id="csvFile" accept=".csv,text/csv" hidden>
 <input type="file" id="jsonFile" accept=".json,application/json" hidden>
+<div id="orderStatus" class="sr-only" role="status" aria-live="polite"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 'use strict';
@@ -289,6 +322,11 @@ function validTime(v){return typeof v==='string'&&Number.isFinite(Date.parse(v))
 function validate(data){
  if(!data||typeof data!=='object'||data.app!=='household-inventory'||data.version!==1)fail('這不是本應用程式的備份檔，或備份版本不支援');
  const out={app:'household-inventory',version:1};
+ const validSorts=['recent','name','qty','qty-desc','expiry','custom'];
+ const legacy=data.itemSort===undefined;
+ if(!legacy&&!validSorts.includes(data.itemSort))fail('排序設定格式不正確');
+ out.itemSort=legacy?'recent':data.itemSort;
+ out.customOrderSet=legacy?false:data.customOrderSet===true;
  for(const k of ['categories','units','locations']){
   if(!Array.isArray(data[k]))fail(LIST_LABELS[k]+'清單格式不正確');
   out[k]=[];
@@ -317,20 +355,41 @@ function validate(data){
    if(!h||!validTime(h.at)||typeof h.delta!=='number'||!Number.isFinite(h.delta))fail(name+' 的異動紀錄格式不正確');
    return {at:h.at,delta:h.delta,quantity:num(h.quantity,'異動後數量'),reason:str(h.reason??'','異動說明',200)};
   });
-  return {id,name,category,quantity:num(i.quantity,'數量'),unit,location,minQuantity:num(i.minQuantity,'低庫存警戒值'),expiry:i.expiry,note:str(i.note??'','備註',1000),isSample:i.isSample===true,createdAt:i.createdAt,updatedAt:i.updatedAt,history};
+  if(i.sortOrder!==undefined&&(!Number.isInteger(i.sortOrder)||i.sortOrder<0))fail(name+' 的自訂順序格式不正確');
+  const result={id,name,category,quantity:num(i.quantity,'數量'),unit,location,minQuantity:num(i.minQuantity,'低庫存警戒值'),expiry:i.expiry,note:str(i.note??'','備註',1000),isSample:i.isSample===true,createdAt:i.createdAt,updatedAt:i.updatedAt,history};
+  if(!legacy&&i.sortOrder!==undefined)result.sortOrder=i.sortOrder;
+  return result;
  });
+ if(legacy){
+  // Initialize custom order to the order previously shown by default.
+  out.items.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||byName(a,b));
+ }else{
+  out.items=out.items.map((i,n)=>({i,n})).sort((a,b)=>{
+   const x=a.i.sortOrder??Infinity,y=b.i.sortOrder??Infinity;
+   return x===y?a.n-b.n:x-y;
+  }).map(x=>x.i);
+ }
+ out.items.forEach((i,n)=>{i.sortOrder=n;});
  return out;
 }
 let db;
 try{
  const raw=localStorage.getItem(KEY);
- if(raw===null){db=seed();localStorage.setItem(KEY,JSON.stringify(db));}
- else db=validate(JSON.parse(raw));
-}catch(e){
+ if(raw===null){db=validate(seed());localStorage.setItem(KEY,JSON.stringify(db));}
+ else{
+  const saved=JSON.parse(raw);
+  db=validate(saved);
+  if(saved.itemSort===undefined){
+   try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){console.error(e);}
+  }
+ }
+}
+catch(e){
  console.error(e);
  loadProblem=true;
  db=emptyDB();
 }
+filters.sort=db.itemSort||'recent';
 function commit(fn){
  if(loadProblem)fail('無法讀取原有資料。請先到設定頁處理，避免覆蓋原資料。');
  // Read the latest saved state so another tab's changes are not overwritten.
@@ -440,6 +499,17 @@ function homeHTML(){
  h+='</section></div></div>';
  return h;
 }
+function sortItems(list,sort){
+ switch(sort){
+ case 'custom':list.sort((a,b)=>a.sortOrder-b.sortOrder);break;
+ case 'name':list.sort(byName);break;
+ case 'qty':list.sort((a,b)=>a.quantity-b.quantity||byName(a,b));break;
+ case 'qty-desc':list.sort((a,b)=>b.quantity-a.quantity||byName(a,b));break;
+ case 'expiry':list.sort((a,b)=>(a.expiry||'9999-99-99').localeCompare(b.expiry||'9999-99-99')||byName(a,b));break;
+ default:list.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||byName(a,b));
+ }
+ return list;
+}
 function filteredItems(){
  const q=norm(filters.q);
  const list=db.items.filter(i=>{
@@ -450,13 +520,7 @@ function filteredItems(){
   if(filters.status==='expiry'&&!expiring(i))return false;
   return true;
  });
- switch(filters.sort){
- case 'name':list.sort(byName);break;
- case 'qty':list.sort((a,b)=>a.quantity-b.quantity||byName(a,b));break;
- case 'qty-desc':list.sort((a,b)=>b.quantity-a.quantity||byName(a,b));break;
- case 'expiry':list.sort((a,b)=>(a.expiry||'9999-99-99').localeCompare(b.expiry||'9999-99-99')||byName(a,b));break;
- default:list.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||byName(a,b));
- }
+ sortItems(list,filters.sort);
  return list;
 }
 function filterSelect(id,list,selected,all,blank){
@@ -466,8 +530,8 @@ function filterSelect(id,list,selected,all,blank){
  return h;
 }
 function inventoryHTML(){
- const sorts=[['recent','最近更新'],['name','名稱'],['qty','數量：少到多'],['qty-desc','數量：多到少'],['expiry','有效期限：近到遠']];
- return '<div class="page-title"><h2>所有物品</h2><p class="hint">搜尋或篩選物品，直接按 +1／−1 更新庫存。</p></div>'+
+ const sorts=[['recent','最近更新'],['custom','自訂排序'],['name','名稱'],['qty','數量：少到多'],['qty-desc','數量：多到少'],['expiry','有效期限：近到遠']];
+ return '<div class="page-title"><div class="between"><h2>所有物品</h2>'+(reorder?'<button class="btn primary" data-action="reorder-done">完成</button>':'<button class="btn" data-action="reorder-start" '+(db.items.length<2?'disabled':'')+'>↕ 調整順序</button>')+'</div><p class="hint" style="margin-top:3px">'+(reorder?'調整物品由上到下的順序，變更會自動儲存。':'搜尋或篩選物品，直接按 +1／−1 更新庫存。')+'</p></div>'+
  '<div class="filters"><input class="search" id="search" type="search" placeholder="搜尋名稱、備註或位置" aria-label="搜尋物品" value="'+esc(filters.q)+'">'+
  filterSelect('filterCategory',db.categories,filters.category,'所有分類','未分類')+
  filterSelect('filterLocation',db.locations,filters.location,'所有位置','未指定位置')+
@@ -476,10 +540,23 @@ function inventoryHTML(){
  '<div class="between" style="margin-bottom:12px"><p class="hint" id="resultCount"></p><select id="filterStatus" style="width:auto;max-width:65%" aria-label="庫存狀態">'+
  [['','所有狀態'],['low','庫存不足'],['expiry','期限提醒']].map(([v,l])=>'<option value="'+v+'" '+(filters.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select></div><div id="itemResults"></div>';
 }
+function reorderHTML(list){
+ const filtered=list.length!==db.items.length;
+ return '<div class="reorder-list"><div class="reorder-info"><p>按「上移」、「下移」，或按住左側把手拖曳。新物品會加在最後。</p>'+
+ (filtered?'<p><strong>目前有搜尋或篩選條件：</strong>只會與看得到的相鄰物品交換前後位置，隱藏的物品不會改變彼此順序。</p>':'')+
+ '</div>'+list.map((i,n)=>'<article class="order-row" data-order-id="'+esc(i.id)+'">'+
+ '<button type="button" class="drag-handle" data-drag-id="'+esc(i.id)+'" aria-label="拖曳「'+esc(i.name)+'」調整順序" title="按住拖曳"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg></button>'+
+ '<div class="order-name"><strong>'+esc(i.name)+'</strong><span>'+ (i.sortOrder+1)+' · '+esc(categoryText(i))+' · '+esc(locationText(i))+'</span></div>'+
+ '<div class="order-buttons"><button class="btn" data-action="move-up" data-id="'+esc(i.id)+'" aria-label="上移「'+esc(i.name)+'」" '+(n===0?'disabled':'')+'>↑ 上移</button>'+
+ '<button class="btn" data-action="move-down" data-id="'+esc(i.id)+'" aria-label="下移「'+esc(i.name)+'」" '+(n===list.length-1?'disabled':'')+'>↓ 下移</button></div>'+
+ '</article>').join('')+'<div class="reorder-bottom"><button class="btn primary full" data-action="reorder-done">完成</button></div></div>';
+}
 function renderResults(){
  const box=$('#itemResults');if(!box)return;
+ cancelDrag();
  const list=filteredItems();
  $('#resultCount').textContent='顯示 '+list.length+' ／ '+db.items.length+' 種物品';
+ if(reorder&&list.length){box.innerHTML=reorderHTML(list);return;}
  box.innerHTML=list.length?'<div class="grid">'+list.map(itemCard).join('')+'</div>':db.items.length?'<div class="empty">找不到符合條件的物品，請調整搜尋或篩選條件。</div>':emptyInventory();
 }
 function manageHTML(k){
@@ -500,6 +577,8 @@ function settingsHTML(){
  '<section class="panel stack"><h2>清除資料</h2><div class="row">'+(db.items.some(i=>i.isSample)?'<button class="btn" data-action="clear-samples">清除範例資料</button>':'')+'<button class="btn danger" data-action="clear-all">刪除所有物品</button></div></section></div>';
 }
 function render(){
+ cancelDrag();
+ filters.sort=db.itemSort||'recent';
  const active=document.activeElement;
  let focusSelector=null;
  if(active&&app.contains(active)){
@@ -727,9 +806,10 @@ function csvCell(v,isText=true){
  const s=isText?csvSafe(v):String(v??'');
  return '"'+s.replace(/"/g,'""')+'"';
 }
+const csvOrders=new WeakMap();
 function exportCSV(){
- const lines=[CSV_COLUMNS.map(c=>csvCell(c[1])).join(',')];
- for(const i of db.items)lines.push(CSV_COLUMNS.map(([k])=>csvCell(i[k],k!=='quantity'&&k!=='minQuantity')).join(','));
+ const lines=[[...CSV_COLUMNS.map(c=>csvCell(c[1])),csvCell('自訂順序')].join(',')];
+ [...db.items].sort((a,b)=>a.sortOrder-b.sortOrder).forEach((i,n)=>lines.push([...CSV_COLUMNS.map(([k])=>csvCell(i[k],k!=='quantity'&&k!=='minQuantity')),String(n+1)].join(',')));
  download('\ufeff'+lines.join('\r\n')+'\r\n','家庭庫存-'+today()+'.csv','text/csv;charset=utf-8');
  toast('已匯出 CSV');
 }
@@ -768,8 +848,11 @@ function csvItems(text,base){
   indexes[k]=found.length?found[0]:-1;
  }
  if(indexes.name<0||indexes.quantity<0)fail('CSV 至少需要「名稱」和「數量」欄位');
- const seen=new Set();
- return rows.slice(1).map((r,n)=>{
+ const orderCols=header.map((h,n)=>h==='自訂順序'||h==='sortOrder'?n:-1).filter(n=>n>=0);
+ if(orderCols.length>1)fail('CSV 欄位重複：自訂順序');
+ const orderCol=orderCols.length?orderCols[0]:-1;
+ const seen=new Set(),orders=[];
+ const result=rows.slice(1).map((r,n)=>{
   try{
    if(r.length>header.length)fail('欄位數比標題多');
    const get=k=>indexes[k]<0?'':csvUnsafe(r[indexes[k]]??'').trim();
@@ -778,15 +861,23 @@ function csvItems(text,base){
    seen.add(norm(name));
    const expiry=get('expiry');
    if(!validDate(expiry))fail('有效期限請使用 YYYY-MM-DD');
+   const orderText=orderCol<0?'':(r[orderCol]??'').trim();
+   if(orderText!==''&&(!/^[0-9]+$/.test(orderText)||!Number.isSafeInteger(Number(orderText))||Number(orderText)<1))fail('自訂順序必須是大於 0 的整數');
+   orders.push(orderText===''?Infinity:Number(orderText));
    const v={name,category:str(get('category'),'分類',60),quantity:num(get('quantity'),'數量'),unit:str(get('unit'),'單位',60)||'個',location:str(get('location'),'存放位置',60),minQuantity:get('minQuantity')===''?1:num(get('minQuantity'),'低庫存警戒值'),expiry,note:str(get('note'),'備註',1000)};
    if(indexes.category<0)v.category=base.categories.includes('其他')?'其他':'';
    return v;
   }catch(e){fail('第 '+(n+1)+' 筆資料：'+e.message);}
  });
+ if(orderCol<0)return result;
+ const sorted=result.map((v,n)=>({v,n})).sort((a,b)=>orders[a.n]===orders[b.n]?a.n-b.n:orders[a.n]-orders[b.n]).map(x=>x.v);
+ csvOrders.set(sorted,true);
+ return sorted;
 }
 function importCSVData(items,mode){
  commit(data=>{
   if(mode==='replace')data.items=[];
+  const originalIds=new Set(data.items.map(i=>i.id));
   for(const raw of items){
    const v={...raw};
    for(const [k,f] of Object.entries(ITEM_FIELD)){
@@ -802,6 +893,19 @@ function importCSVData(items,mode){
     else ex.updatedAt=now();
     ex.isSample=false;
    }else data.items.push(makeItem(v,'CSV 匯入'));
+  }
+  if(csvOrders.get(items)){
+   if(mode==='merge'){
+    const imported=items.map(v=>findName(v.name,data)).filter(i=>i&&originalIds.has(i.id));
+    const selected=new Set(imported.map(i=>i.id));
+    let n=0;
+    const existing=data.items.filter(i=>originalIds.has(i.id)).map(i=>selected.has(i.id)?imported[n++]:i);
+    const added=items.map(v=>findName(v.name,data)).filter(i=>i&&!originalIds.has(i.id));
+    setOrder(data,[...existing,...added]);
+   }else{
+    setOrder(data,items.map(v=>findName(v.name,data)));
+   }
+   data.customOrderSet=true;
   }
  });
  render();closeDialog();toast('已匯入 '+items.length+' 種物品');
@@ -822,7 +926,7 @@ async function readImport(file,type){
    if(loadProblem)fail('請先重設或還原資料');
    const items=csvItems(text,db);
    pendingImport={type,items};
-   openDialog('匯入 CSV','<p style="margin-bottom:14px">已讀取 '+items.length+' 種物品，請選擇匯入方式。</p><div class="stack"><label class="choice"><input type="radio" name="importMode" value="merge" checked><span><strong>合併匯入</strong><br><span class="hint">新增檔案中的物品，同名物品以檔案內容更新（包含數量），保留其他現有物品。</span></span></label><label class="choice"><input type="radio" name="importMode" value="replace"><span><strong>取代全部物品</strong><br><span class="hint">刪除目前所有物品及異動紀錄，只保留檔案中的物品。</span></span></label></div><div class="form-actions"><button class="btn" data-action="close">取消</button><button class="btn primary" data-action="confirm-import">確認匯入</button></div>');
+   openDialog('匯入 CSV','<p style="margin-bottom:14px">已讀取 '+items.length+' 種物品，請選擇匯入方式。</p><div class="stack"><label class="choice"><input type="radio" name="importMode" value="merge" checked><span><strong>合併匯入</strong><br><span class="hint">新增檔案中的物品，同名物品以檔案內容更新（包含數量），保留其他現有物品。若檔案有「自訂順序」欄位，同名物品會依檔案順序排列；新物品加在最後。</span></span></label><label class="choice"><input type="radio" name="importMode" value="replace"><span><strong>取代全部物品</strong><br><span class="hint">刪除目前所有物品及異動紀錄，只保留檔案中的物品。</span></span></label></div><div class="form-actions"><button class="btn" data-action="close">取消</button><button class="btn primary" data-action="confirm-import">確認匯入</button></div>');
   }
  }catch(e){showError(e.message);}
  finally{$('#csvFile').value='';$('#jsonFile').value='';}
@@ -852,7 +956,27 @@ document.addEventListener('click',e=>{
  const {action,id,list,value}=b.dataset;
  try{
  switch(action){
- case 'nav':navigate(b.dataset.view);break;
+ case 'nav':reorder=false;navigate(b.dataset.view);break;
+ case 'reorder-start':{
+  try{
+   const previous=filters.sort;
+   commit(d=>{
+    if(!d.customOrderSet)setOrder(d,sortItems([...d.items],previous));
+    d.customOrderSet=true;
+    d.itemSort='custom';
+   });
+   reorder=true;render();
+  }catch(err){showError(err.message);}
+  break;
+ }
+ case 'reorder-done':reorder=false;render();break;
+ case 'move-up':case 'move-down':{
+  const visible=filteredItems(),n=visible.findIndex(i=>i.id===id);
+  if(n<0)fail('找不到這個物品');
+  const target=visible[n+(action==='move-up'?-1:1)];
+  if(target)moveItem(id,target.id,action==='move-up'?'before':'after',action);
+  break;
+ }
  case 'add':itemForm();break;
  case 'close':closeDialog();break;
  case 'edit':itemForm(id);break;
@@ -913,6 +1037,103 @@ document.addEventListener('click',e=>{
  }catch(err){showError(err.message);}
 });
 
+
+let reorder=false;
+let drag=null;
+function setOrder(data,items){
+ data.items=items;
+ items.forEach((i,n)=>{i.sortOrder=n;});
+}
+function moveItem(id,targetId,position,action){
+ if(id===targetId)return;
+ try{
+  commit(d=>{
+   const moving=must(d,id),target=must(d,targetId);
+   const list=d.items.filter(i=>i.id!==id);
+   const n=list.findIndex(i=>i.id===target.id);
+   list.splice(n+(position==='after'?1:0),0,moving);
+   setOrder(d,list);
+   d.customOrderSet=true;
+   d.itemSort='custom';
+  });
+  render();
+  const row=[...document.querySelectorAll('.order-row')].find(r=>r.dataset.orderId===id);
+  if(row){
+   if(action){
+    let btn=row.querySelector('[data-action="'+action+'"]');
+    if(btn.disabled)btn=row.querySelector('[data-action="'+(action==='move-up'?'move-down':'move-up')+'"]');
+    btn.focus({preventScroll:true});
+   }
+   const rect=row.getBoundingClientRect();
+   const bottom=innerHeight-(innerWidth<700?78:12);
+   if(rect.top<8)window.scrollBy(0,rect.top-8);
+   else if(rect.bottom>bottom)window.scrollBy(0,rect.bottom-bottom);
+  }
+  const i=getItem(id);
+  $('#orderStatus').textContent='「'+i.name+'」已移到第 '+(i.sortOrder+1)+' 位';
+ }catch(err){render();showError(err.message);}
+}
+function clearDropMarks(){
+ document.querySelectorAll('.order-row').forEach(r=>r.classList.remove('drop-before','drop-after','dragging'));
+}
+function cancelDrag(){
+ if(!drag)return;
+ const d=drag;drag=null;
+ cancelAnimationFrame(d.frame);
+ clearDropMarks();
+}
+function updateDropTarget(){
+ if(!drag||!drag.active)return;
+ const rows=[...document.querySelectorAll('.order-row')];
+ if(!rows.length)return;
+ let target=rows.find(r=>{const b=r.getBoundingClientRect();return drag.y<b.top+b.height/2;});
+ let position='before';
+ if(!target){target=rows[rows.length-1];position='after';}
+ drag.target=target.dataset.orderId;drag.position=position;
+ rows.forEach(r=>{
+  r.classList.toggle('drop-before',r===target&&position==='before'&&r.dataset.orderId!==drag.id);
+  r.classList.toggle('drop-after',r===target&&position==='after'&&r.dataset.orderId!==drag.id);
+ });
+}
+function dragScroll(){
+ if(!drag)return;
+ if(drag.active){
+  const top=70,bottom=innerHeight-(innerWidth<700?140:70);
+  let speed=0;
+  if(drag.y<top)speed=-Math.min(14,Math.ceil((top-drag.y)/5));
+  else if(drag.y>bottom)speed=Math.min(14,Math.ceil((drag.y-bottom)/5));
+  if(speed){window.scrollBy(0,speed);updateDropTarget();}
+ }
+ drag.frame=requestAnimationFrame(dragScroll);
+}
+document.addEventListener('pointerdown',e=>{
+ const h=e.target.closest('.drag-handle');
+ if(!h||!reorder||drag||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
+ e.preventDefault();
+ drag={id:h.dataset.dragId,pointer:e.pointerId,startY:e.clientY,y:e.clientY,active:false,target:null,position:'before',frame:0,handle:h};
+ try{h.setPointerCapture(e.pointerId);}catch(_){}
+ drag.frame=requestAnimationFrame(dragScroll);
+});
+document.addEventListener('pointermove',e=>{
+ if(!drag||e.pointerId!==drag.pointer)return;
+ e.preventDefault();
+ drag.y=e.clientY;
+ if(!drag.active&&Math.abs(drag.y-drag.startY)>5){
+  drag.active=true;
+  const row=[...document.querySelectorAll('.order-row')].find(r=>r.dataset.orderId===drag.id);
+  if(row)row.classList.add('dragging');
+ }
+ updateDropTarget();
+},{passive:false});
+document.addEventListener('pointerup',e=>{
+ if(!drag||e.pointerId!==drag.pointer)return;
+ drag.y=e.clientY;updateDropTarget();
+ const d=drag;cancelDrag();
+ if(d.active&&d.target)moveItem(d.id,d.target,d.position);
+});
+document.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.pointer)cancelDrag();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag)cancelDrag();});
+
 document.addEventListener('submit',e=>{
  const f=e.target;
  if(f.dataset.form==='item'){submitItem(e);return;}
@@ -969,7 +1190,13 @@ document.addEventListener('change',e=>{
  const id=e.target.id,v=e.target.value;
  if(id==='filterCategory')filters.category=v==='*'?null:v.slice(1);
  else if(id==='filterLocation')filters.location=v==='*'?null:v.slice(1);
- else if(id==='sort')filters.sort=v;
+ else if(id==='sort'){
+  filters.sort=v;
+  if(reorder&&v!=='custom')reorder=false;
+  try{commit(d=>{d.itemSort=v;});}
+  catch(err){showError(err.message);}
+  render();return;
+ }
  else if(id==='filterStatus')filters.status=v;
  else return;
  renderResults();
