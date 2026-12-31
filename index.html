@@ -658,7 +658,7 @@ function manageHTML(k){
 function settingsHTML(){
  return '<div class="page-title"><h2>設定與備份</h2><p class="hint">管理分類、單位與存放位置，並定期備份資料。</p></div><div class="stack">'+
  ['categories','units','locations'].map(manageHTML).join('')+
- '<section class="panel stack"><h2>資料匯出與匯入</h2><p class="hint">測試版的資料只存在這台裝置的這個瀏覽器，手機與電腦不會自動同步。清除瀏覽器資料會刪除庫存，請定期下載 JSON 備份。</p>'+
+ '<section class="panel stack"><h2>資料匯出與匯入</h2><p class="hint">測試版的資料只存在這台裝置的這個瀏覽器，連結下方的「雲端同步」後，手機與電腦可以透過你自己的 Google 雲端硬碟保存資料。清除瀏覽器資料會刪除庫存，請定期下載 JSON 備份。</p>'+
  '<div class="row"><button class="btn primary" data-action="export-json">下載 JSON 完整備份</button><button class="btn" data-action="import-json">從 JSON 還原</button></div>'+
  '<p class="hint">JSON 包含所有物品、分類、單位、位置與異動紀錄。</p>'+
  '<div class="row"><button class="btn" data-action="export-csv">匯出 CSV</button><button class="btn" data-action="import-csv">匯入 CSV</button></div>'+
@@ -1306,5 +1306,440 @@ setInterval(refreshDay,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDay();});
 render();
 </script>
+<script>
+window.DRIVE_SYNC_APP={
+ app:'household-inventory',file:'household-inventory.json',key:'household-inventory.v1',panelClass:'panel stack',
+ getData:()=>db,
+ validate:d=>validate(d),
+ canSync:()=>!loadProblem,
+ applyData:d=>{const clean=validate(d);localStorage.setItem(KEY,JSON.stringify(clean));db=clean;loadProblem=false;},
+ rerender:()=>render(),
+ goSettings:()=>{view='settings';render();window.scrollTo(0,0);},
+ settingsVisible:()=>view==='settings'&&!loadProblem,
+ insertSection:html=>{const secs=[...document.querySelectorAll('#app section.panel')];const a=secs.find(x=>x.querySelector('h2')&&x.querySelector('h2').textContent==='資料匯出與匯入');if(a)a.insertAdjacentHTML('afterend',html);else document.querySelector('#app').insertAdjacentHTML('beforeend',html);}
+};
+</script>
+
+<!-- drive-sync:start -->
+<style>
+#driveBar{max-width:760px;margin:8px auto 0;padding:0 12px;display:flex;justify-content:flex-end}
+#driveStatus{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 12px;border-radius:20px;border:1px solid #d5d5d5;background:#fff;font:inherit;font-size:14px;color:#444;cursor:pointer;max-width:100%}
+#driveStatus .dot{width:9px;height:9px;border-radius:50%;background:#9a9a9a;flex:none}
+#driveStatus[data-state=ok] .dot{background:#2e9d5b}
+#driveStatus[data-state=pending] .dot,#driveStatus[data-state=busy] .dot{background:#e0a020}
+#driveStatus[data-state=warn] .dot,#driveStatus[data-state=error] .dot{background:#d0503c}
+#driveStatus[data-state=warn],#driveStatus[data-state=error]{border-color:#e2a79c;color:#a33a28;font-weight:600}
+.drive-sync .ds-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.drive-sync .ds-row button{min-height:44px;padding:8px 14px;border-radius:11px;border:1px solid #cfcfcf;background:#fff;font:inherit;font-weight:600;cursor:pointer;max-width:100%}
+.drive-sync .ds-row button.ds-primary{background:#1a73e8;border-color:#1a73e8;color:#fff}
+.drive-sync .ds-row button.ds-danger{color:#a33a28}
+.drive-sync .ds-status{margin-top:8px;font-size:15px;overflow-wrap:anywhere}
+.drive-sync .ds-msg{margin-top:8px;font-size:15px;padding:8px 10px;border-radius:10px;background:#fff4e0;color:#7a4a00;overflow-wrap:anywhere}
+.drive-sync .ds-msg.ok{background:#e8f5ec;color:#1f6b3a}
+.drive-sync .ds-help{margin-top:10px;font-size:14px;color:#666;line-height:1.55}
+.drive-sync .ds-help p{margin:4px 0}
+#driveDlg{border:0;border-radius:16px;padding:18px;width:min(460px,calc(100vw - 20px));max-height:calc(100dvh - 24px);font:inherit;color:#222}
+#driveDlg::backdrop{background:rgba(0,0,0,.45)}
+#driveDlg h3{margin:0 0 10px;font-size:19px}
+#driveDlg p{margin:6px 0;white-space:pre-line}
+#driveDlg .ds-foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
+#driveDlg .ds-foot button{min-height:44px;padding:8px 14px;border-radius:11px;border:1px solid #cfcfcf;background:#fff;font:inherit;font-weight:600;cursor:pointer}
+#driveDlg .ds-foot button.ds-primary{background:#1a73e8;border-color:#1a73e8;color:#fff}
+</style>
+<dialog id="driveDlg" aria-labelledby="driveDlgTitle"></dialog>
+<script>
+(function(){
+'use strict';
+const CFG=window.DRIVE_SYNC_APP;
+if(!CFG)return;
+const CLIENT_ID='1045365197179-mvbog9q7rbh2f6joip09a0gldcv4k8c3.apps.googleusercontent.com';
+const SCOPE='https://www.googleapis.com/auth/drive.file';
+const FOLDER='家用小工具';
+const META_KEY=CFG.app+'.drive-sync.v1';
+const SAFETY_KEY=CFG.app+'.drive-sync.safety';
+const TOKEN_KEY=CFG.app+'.drive-sync.token';
+const API='https://www.googleapis.com/drive/v3';
+const UPLOAD='https://www.googleapis.com/upload/drive/v3';
+const DEBOUNCE=3000;
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);return true;}catch(e){return false;}}
+function ssGet(k){try{return sessionStorage.getItem(k);}catch(e){return null;}}
+function ssSet(k,v){try{if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v);}catch(e){}}
+function nowISO(){return new Date().toISOString();}
+function fmtTime(s){if(!s)return '尚未同步';try{return new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(s));}catch(e){return s;}}
+function stable(v){if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(stable).join(',')+']';return '{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}';}
+function hashOf(data){const c=JSON.parse(JSON.stringify(data||{}));delete c.updatedAt;delete c.exportedAt;const s=stable(c);let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(16)+'-'+s.length;}
+function isStandalone(){try{return navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;}catch(e){return false;}}
+
+let meta=loadMeta();
+function loadMeta(){
+ let m={};try{m=JSON.parse(lsGet(META_KEY)||'{}')||{};}catch(e){m={};}
+ if(!m.deviceId)m.deviceId=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+ m.connected=!!m.connected;
+ return m;
+}
+function saveMeta(){lsSet(META_KEY,JSON.stringify(meta));}
+
+// token: kept only for this browser session
+let token=null,tokenExp=0;
+(function(){try{const t=JSON.parse(ssGet(TOKEN_KEY)||'null');if(t&&t.exp>Date.now()+60000){token=t.token;tokenExp=t.exp;}}catch(e){}})();
+function tokenValid(){return !!token&&Date.now()<tokenExp-60000;}
+function setToken(t,expiresIn){token=t;tokenExp=Date.now()+(Number(expiresIn)||3600)*1000;ssSet(TOKEN_KEY,JSON.stringify({token:t,exp:tokenExp}));}
+function clearToken(){token=null;tokenExp=0;ssSet(TOKEN_KEY,null);}
+
+let busy=false,debounceTimer=null,message=null,messageOk=false,needsAuth=false,promptOpen=false,lastSeenHash=null,gisLoading=null,started=false;
+let observedHash=null;
+
+function localHash(){try{return hashOf(CFG.getData());}catch(e){return null;}}
+function localDirty(){const h=localHash();return !meta.lastSyncHash||h!==meta.lastSyncHash;}
+
+function setMsg(text,ok){message=text||null;messageOk=!!ok;paint();}
+
+function statusInfo(){
+ if(!meta.connected)return ['off','雲端：未連結'];
+ if(busy)return ['busy','雲端：同步中…'];
+ if(typeof navigator!=='undefined'&&navigator.onLine===false)return ['warn','雲端：離線'];
+ if(needsAuth||!tokenValid())return ['warn','雲端：需要重新授權'];
+ if(meta.conflict)return ['warn','雲端：有待處理的差異'];
+ if(meta.pending||localDirty())return ['pending','雲端：待上傳'];
+ return ['ok','雲端：已同步'];
+}
+
+function sectionHTML(){
+ const [st]=statusInfo();
+ let h='<section class="'+(CFG.panelClass||'card')+' drive-sync" id="driveSync"><h2 style="font-size:20px;margin-bottom:6px">雲端同步</h2>';
+ if(!meta.connected){
+  h+='<p class="ds-status">尚未連結 Google 雲端硬碟。</p><div class="ds-row"><button type="button" class="ds-primary" data-drive="connect">連結 Google 雲端硬碟</button></div>';
+ }else{
+  h+='<p class="ds-status" id="driveState">狀態：'+esc(statusText())+'</p>';
+  h+='<p class="ds-status">帳號：'+esc(meta.email||'已連結')+'</p>';
+  h+='<p class="ds-status">上次同步：'+esc(fmtTime(meta.lastSyncAt))+'</p>';
+  h+='<div class="ds-row">';
+  if(needsAuth||!tokenValid())h+='<button type="button" class="ds-primary" data-drive="reauth">重新授權</button>';
+  h+='<button type="button" data-drive="upload">立即上傳</button><button type="button" data-drive="download">從雲端下載</button><button type="button" class="ds-danger" data-drive="disconnect">中斷連結</button></div>';
+ }
+ if(message)h+='<p class="ds-msg'+(messageOk?' ok':'')+'" id="driveMsg" role="status">'+esc(message)+'</p>';
+ if(safetyInfo())h+='<div class="ds-row"><button type="button" data-drive="restore-safety">復原覆蓋前的資料（'+esc(fmtTime(safetyInfo().savedAt))+'）</button></div>';
+ h+='<div class="ds-help"><p>資料只會存到你自己的 Google 雲端硬碟「'+FOLDER+'」資料夾中的「'+esc(CFG.file)+'」，這個網頁只能看到它自己建立的檔案，看不到雲端硬碟裡的其他東西。</p><p>連結後，修改資料約 3 秒會自動上傳。Google 授權大約 1 小時後會過期，屆時會顯示「需要重新授權」，按一下即可，不會自動跳出登入視窗。</p><p>不連結也可以照常使用，資料仍儲存在這台裝置的瀏覽器中。</p><p>如果從手機主畫面圖示開啟時無法跳出 Google 登入視窗，請改用 Safari（iPhone）或 Chrome（Android）直接開啟網址再連結。</p></div></section>';
+ return h;
+}
+function statusText(){
+ const [st,label]=statusInfo();
+ let t=label.replace('雲端：','');
+ if(meta.connected&&st==='warn'&&meta.conflict)t='雲端和這台裝置的資料不同，請選擇要保留哪一份';
+ return t;
+}
+function safetyInfo(){try{const s=JSON.parse(lsGet(SAFETY_KEY)||'null');return s&&s.data?s:null;}catch(e){return null;}}
+
+function paint(){
+ const bar=$('#driveStatus');
+ if(bar){const [st,label]=statusInfo();bar.dataset.state=st;bar.querySelector('.label').textContent=label;}
+ const sec=$('#driveSync');
+ if(sec){const tmp=document.createElement('div');tmp.innerHTML=sectionHTML();sec.replaceWith(tmp.firstElementChild);}
+}
+function ensureBar(){
+ if($('#driveBar'))return;
+ const main=document.querySelector('main');if(!main)return;
+ const bar=document.createElement('div');bar.id='driveBar';
+ bar.innerHTML='<button type="button" id="driveStatus" data-drive="open" aria-label="雲端同步狀態"><span class="dot" aria-hidden="true"></span><span class="label"></span></button>';
+ main.parentNode.insertBefore(bar,main);
+}
+
+// Detect local changes by observing the app data after renders and storage events.
+function observe(){
+ const h=localHash();if(h===null)return;
+ if(observedHash===null){observedHash=h;return;}
+ if(h!==observedHash){observedHash=h;scheduleUpload();paint();}
+}
+function scheduleUpload(){
+ if(!meta.connected)return;
+ meta.pending=true;saveMeta();
+ clearTimeout(debounceTimer);
+ debounceTimer=setTimeout(()=>{autoUpload();},DEBOUNCE);
+}
+
+class DriveError extends Error{constructor(msg,kind){super(msg);this.kind=kind;}}
+function friendly(e){
+ if(e instanceof DriveError)return e.message;
+ if(typeof navigator!=='undefined'&&navigator.onLine===false)return '目前沒有網路連線，資料仍安全存在這台裝置，連上網路後會再上傳。';
+ return '無法連上 Google 雲端硬碟，請檢查網路後再試一次。';
+}
+async function api(url,opts){
+ opts=opts||{};
+ if(!tokenValid()){needsAuth=true;throw new DriveError('需要重新授權 Google，請按「重新授權」。','auth');}
+ if(navigator.onLine===false)throw new DriveError('目前沒有網路連線，資料仍安全存在這台裝置，連上網路後會再上傳。','offline');
+ let res;
+ try{res=await fetch(url,Object.assign({},opts,{headers:Object.assign({Authorization:'Bearer '+token},opts.headers||{})}));}
+ catch(e){throw new DriveError('無法連上 Google 雲端硬碟，請檢查網路後再試一次。','offline');}
+ if(res.status===401){clearToken();needsAuth=true;throw new DriveError('Google 授權已過期，請按「重新授權」。','auth');}
+ if(res.status===403){
+  let reason='';try{const j=await res.clone().json();reason=JSON.stringify(j);}catch(e){}
+  if(/insufficient|ACCESS_TOKEN_SCOPE/i.test(reason))throw new DriveError('Google 沒有允許雲端硬碟權限，請重新連結並勾選允許存取。','forbidden');
+  throw new DriveError('Google 雲端硬碟拒絕了這次存取（403），請稍後再試或重新連結。','forbidden');
+ }
+ if(res.status===404)throw new DriveError('雲端上的檔案找不到，可能已被刪除。','notfound');
+ if(!res.ok)throw new DriveError('Google 雲端硬碟回應錯誤（'+res.status+'），請稍後再試。','http');
+ return res;
+}
+const q=s=>"'"+String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'")+"'";
+async function listFiles(query){
+ const u=API+'/files?spaces=drive&pageSize=20&orderBy=modifiedTime desc&fields='+encodeURIComponent('files(id,name,modifiedTime)')+'&q='+encodeURIComponent(query);
+ const j=await (await api(u)).json();return j.files||[];
+}
+async function ensureFolder(){
+ if(meta.folderId){return meta.folderId;}
+ const f=await listFiles("name = "+q(FOLDER)+" and mimeType = 'application/vnd.google-apps.folder' and trashed = false");
+ let id;
+ if(f.length)id=f[0].id;
+ else{
+  const r=await api(API+'/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:FOLDER,mimeType:'application/vnd.google-apps.folder'})});
+  id=(await r.json()).id;
+ }
+ meta.folderId=id;saveMeta();return id;
+}
+async function findFile(){
+ const folder=await ensureFolder();
+ const f=await listFiles("name = "+q(CFG.file)+" and "+q(folder)+" in parents and trashed = false");
+ if(f.length){meta.fileId=f[0].id;saveMeta();return f[0].id;}
+ meta.fileId=null;saveMeta();return null;
+}
+async function readCloud(){
+ let id=meta.fileId||await findFile();
+ if(!id)return null;
+ let res;
+ try{res=await api(API+'/files/'+encodeURIComponent(id)+'?alt=media');}
+ catch(e){if(e.kind==='notfound'){meta.fileId=null;saveMeta();id=await findFile();if(!id)return null;res=await api(API+'/files/'+encodeURIComponent(id)+'?alt=media');}else throw e;}
+ let j;try{j=await res.json();}catch(e){throw new DriveError('雲端上的檔案內容無法讀取。','bad');}
+ if(!j||j.app!==CFG.app||!j.data)throw new DriveError('雲端上的「'+CFG.file+'」不是這個網頁的資料。','bad');
+ let data;try{data=CFG.validate(j.data);}catch(e){throw new DriveError('雲端上的資料格式不正確，沒有下載。','bad');}
+ return {id,updatedAt:String(j.updatedAt||''),deviceId:String(j.deviceId||''),data,hash:hashOf(data)};
+}
+async function writeCloud(existingId){
+ if(CFG.canSync&&!CFG.canSync())throw new DriveError('這台裝置的資料目前無法讀取，為避免覆蓋雲端資料，暫停上傳。','blocked');
+ const data=CFG.getData();
+ const payload={syncFormat:1,app:CFG.app,updatedAt:nowISO(),deviceId:meta.deviceId,data};
+ const body=JSON.stringify(payload);
+ let id=existingId||meta.fileId;
+ if(id){
+  try{await api(UPLOAD+'/files/'+encodeURIComponent(id)+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json; charset=UTF-8'},body});}
+  catch(e){if(e.kind==='notfound'){meta.fileId=null;id=null;}else throw e;}
+ }
+ if(!id){
+  const folder=await ensureFolder();
+  const boundary='drive_sync_'+Math.random().toString(36).slice(2);
+  const mp='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:CFG.file,parents:[folder],mimeType:'application/json'})+'\r\n--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+body+'\r\n--'+boundary+'--';
+  const r=await api(UPLOAD+'/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body:mp});
+  id=(await r.json()).id;
+ }
+ meta.fileId=id;
+ meta.lastSyncHash=hashOf(data);meta.lastCloudUpdatedAt=payload.updatedAt;meta.lastSyncAt=payload.updatedAt;meta.pending=false;meta.conflict=false;
+ saveMeta();observedHash=localHash();
+ return payload;
+}
+function saveSafety(label,data){lsSet(SAFETY_KEY,JSON.stringify({savedAt:nowISO(),label,data}));}
+function applyCloud(cloud){
+ saveSafety('下載雲端資料前',CFG.getData());
+ CFG.applyData(cloud.data);
+ observedHash=localHash();
+ meta.lastSyncHash=observedHash;meta.lastCloudUpdatedAt=cloud.updatedAt;meta.lastSyncAt=nowISO();meta.pending=false;meta.conflict=false;
+ saveMeta();
+}
+
+function choose(title,text,buttons){
+ return new Promise(res=>{
+  const d=$('#driveDlg');
+  d.innerHTML='<h3 id="driveDlgTitle">'+esc(title)+'</h3><p>'+esc(text)+'</p><div class="ds-foot">'+buttons.map(b=>'<button type="button" data-choice="'+b[0]+'" class="'+(b[2]||'')+'">'+esc(b[1])+'</button>').join('')+'</div>';
+  promptOpen=true;
+  const done=v=>{d.removeEventListener('click',h);d.oncancel=null;if(d.open)d.close();promptOpen=false;res(v);};
+  const h=e=>{const b=e.target.closest('button[data-choice]');if(b)done(b.dataset.choice);};
+  d.addEventListener('click',h);d.oncancel=e=>{e.preventDefault();done('later');};
+  d.showModal();
+ });
+}
+
+// Compare cloud and local. mode: 'open' | 'upload' | 'download'
+async function reconcile(mode){
+ const cloud=await readCloud();
+ const lh=localHash();
+ if(!cloud){
+  if(mode==='download'){setMsg('雲端還沒有這個網頁的資料，可以先按「立即上傳」。');return;}
+  await writeCloud(null);setMsg('已上傳到 Google 雲端硬碟。',true);return;
+ }
+ if(cloud.hash===lh){
+  meta.lastSyncHash=lh;meta.lastCloudUpdatedAt=cloud.updatedAt;meta.lastSyncAt=meta.lastSyncAt||nowISO();meta.pending=false;meta.conflict=false;saveMeta();
+  if(mode!=='open')setMsg('雲端和這台裝置的資料相同。',true);
+  return;
+ }
+ const synced=!!meta.lastSyncHash;
+ const localChanged=!synced||lh!==meta.lastSyncHash;
+ const cloudChanged=!synced||cloud.updatedAt!==meta.lastCloudUpdatedAt;
+ if(mode==='download'){
+  if(localChanged||!synced){
+   const c=await choose('從雲端下載','這台裝置的資料和雲端不同。下載後，這台裝置目前的資料會被雲端資料取代（取代前會先在這台裝置留一份安全備份）。',[['cloud','用雲端資料','ds-primary'],['later','取消']]);
+   if(c!=='cloud')return;
+  }
+  applyCloud(cloud);CFG.rerender();setMsg('已從雲端下載資料。',true);return;
+ }
+ if(synced&&!cloudChanged&&localChanged){await writeCloud(cloud.id);setMsg('已上傳到 Google 雲端硬碟。',true);return;}
+ if(synced&&cloudChanged&&!localChanged&&mode!=='upload'){
+  const c=await choose('雲端有較新的資料，要下載嗎？','雲端的資料在 '+fmtTime(cloud.updatedAt)+' 由另一台裝置更新，這台裝置在上次同步後沒有修改。下載前會先在這台裝置留一份安全備份。',[['cloud','下載雲端資料','ds-primary'],['later','先不要']]);
+  if(c==='cloud'){applyCloud(cloud);CFG.rerender();setMsg('已從雲端下載資料。',true);}
+  else{meta.conflict=true;saveMeta();setMsg('雲端有較新的資料，尚未下載。可以按「從雲端下載」。');}
+  return;
+ }
+ if(mode==='upload'&&synced&&!cloudChanged){await writeCloud(cloud.id);setMsg('已上傳到 Google 雲端硬碟。',true);return;}
+ // both changed, or first time this device syncs and contents differ, or manual upload while cloud changed
+ meta.conflict=true;saveMeta();paint();
+ const c=await choose('雲端和這台裝置的資料不同','雲端資料更新時間：'+fmtTime(cloud.updatedAt)+'\n請選擇要保留哪一份。被取代的那一份會先留一份安全備份，不會直接遺失。',[['cloud','用雲端','ds-primary'],['local','用這台裝置'],['later','稍後決定']]);
+ if(c==='cloud'){
+  if(mode!=='download')saveSafety('雲端資料（被取代前）',cloud.data);
+  // keep local copy as safety as well
+  const localCopy=CFG.getData();
+  applyCloud(cloud);saveSafety('這台裝置原本的資料',localCopy);
+  CFG.rerender();setMsg('已改用雲端的資料。原本這台裝置的資料可用「復原覆蓋前的資料」找回。',true);
+ }else if(c==='local'){
+  saveSafety('雲端原本的資料',cloud.data);
+  await writeCloud(cloud.id);setMsg('已用這台裝置的資料更新雲端。原本雲端的資料可用「復原覆蓋前的資料」找回。',true);
+ }else setMsg('尚未決定要用哪一份資料，自動上傳暫停中。');
+}
+
+async function autoUpload(){
+ if(!meta.connected)return;
+ if(meta.conflict){paint();return;}
+ if(navigator.onLine===false){setMsg('目前沒有網路連線，資料仍安全存在這台裝置，連上網路後會再上傳。');return;}
+ if(!tokenValid()){needsAuth=true;meta.pending=true;saveMeta();paint();return;}
+ if(busy){scheduleUpload();return;}
+ busy=true;paint();
+ try{await reconcile('auto');message=null;}
+ catch(e){meta.pending=true;saveMeta();setMsg(friendly(e));}
+ finally{busy=false;paint();}
+}
+
+async function run(mode){
+ if(busy)return;
+ busy=true;message=null;paint();
+ try{await reconcile(mode);}
+ catch(e){setMsg(friendly(e));}
+ finally{busy=false;paint();}
+}
+
+// ---- Google Identity Services ----
+function loadGIS(){
+ if(window.google&&google.accounts&&google.accounts.oauth2)return Promise.resolve();
+ if(gisLoading)return gisLoading;
+ gisLoading=new Promise((res,rej)=>{
+  const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;
+  s.onload=()=>res();s.onerror=()=>{gisLoading=null;rej(new DriveError('無法載入 Google 登入元件，請檢查網路後再試一次。','gis'));};
+  document.head.appendChild(s);
+ });
+ return gisLoading;
+}
+let tokenClient=null;
+function requestToken(prompt){
+ return new Promise((resolve,reject)=>{
+  try{
+   tokenClient=google.accounts.oauth2.initTokenClient({
+    client_id:CLIENT_ID,scope:SCOPE,
+    callback:r=>{if(r&&r.access_token){setToken(r.access_token,r.expires_in);needsAuth=false;resolve(r);}else reject(new DriveError('Google 沒有完成授權，請再試一次。','auth'));},
+    error_callback:err=>{
+     const t=err&&err.type;
+     if(t==='popup_failed_to_open')reject(new DriveError('Google 登入視窗被瀏覽器擋住了。請允許這個網站的彈出式視窗後再試一次。如果是從手機主畫面圖示開啟，請改用 Safari（iPhone）或 Chrome（Android）直接開啟網址再連結。','popup'));
+     else if(t==='popup_closed')reject(new DriveError('Google 登入視窗已關閉，尚未連結。','closed'));
+     else reject(new DriveError('無法開啟 Google 登入'+(isStandalone()?'。如果是從主畫面圖示開啟，請改用 Safari 或 Chrome 直接開啟網址再連結。':'，請稍後再試。'),'gis'));
+    }
+   });
+   tokenClient.requestAccessToken({prompt});
+  }catch(e){reject(new DriveError('無法開啟 Google 登入，請稍後再試。','gis'));}
+ });
+}
+async function authorize(interactive){
+ await loadGIS();
+ if(!interactive){
+  try{await requestToken('');return true;}catch(e){return false;}
+ }
+ await requestToken(meta.connected?'':'select_account');
+ return true;
+}
+async function fetchEmail(){
+ try{const r=await api(API+'/about?fields=user(emailAddress)');const j=await r.json();if(j.user&&j.user.emailAddress){meta.email=j.user.emailAddress;saveMeta();}}catch(e){if(e.kind==='auth')throw e;}
+}
+
+async function connect(){
+ if(busy)return;
+ busy=true;setMsg('正在開啟 Google 登入…');
+ try{
+  await authorize(true);
+  meta.connected=true;saveMeta();
+  await fetchEmail();
+  busy=false;paint();
+  await run('open');
+  if(!message)setMsg('已連結 Google 雲端硬碟。',true);
+ }catch(e){setMsg(friendly(e));}
+ finally{busy=false;paint();}
+}
+async function reauth(){
+ if(busy)return;
+ busy=true;setMsg('正在重新授權…');
+ try{
+  await loadGIS();
+  let ok=false;
+  try{await requestToken('');ok=true;}catch(e){if(e.kind==='closed')throw e;}
+  if(!ok){await requestToken('select_account');}
+  needsAuth=false;
+  await fetchEmail();
+  busy=false;
+  await run('open');
+  if(meta.pending&&!meta.conflict&&tokenValid())await autoUpload();
+ }catch(e){setMsg(friendly(e));}
+ finally{busy=false;paint();}
+}
+function disconnect(){
+ meta.connected=false;meta.pending=false;meta.conflict=false;saveMeta();clearToken();needsAuth=false;
+ setMsg('已中斷連結。雲端硬碟上的檔案和這台裝置的資料都保留。',true);
+}
+
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-drive]');if(!b)return;
+ const a=b.dataset.drive;
+ if(a==='open'){CFG.goSettings();setTimeout(()=>{const s=$('#driveSync');if(s)s.scrollIntoView({block:'start',behavior:'smooth'});},60);return;}
+ if(a==='connect'){connect();return;}
+ if(a==='reauth'){reauth();return;}
+ if(a==='disconnect'){if(confirm('要中斷 Google 雲端硬碟連結嗎？\n雲端上的檔案和這台裝置的資料都會保留。'))disconnect();return;}
+ if(a==='upload'){if(!tokenValid()){reauth().then(()=>{if(tokenValid())run('upload');});return;}run('upload');return;}
+ if(a==='download'){if(!tokenValid()){reauth().then(()=>{if(tokenValid())run('download');});return;}run('download');return;}
+ if(a==='restore-safety'){
+  const s=safetyInfo();if(!s)return;
+  if(!confirm('要用 '+fmtTime(s.savedAt)+' 覆蓋前保留的資料取代目前這台裝置的資料嗎？'))return;
+  try{const cur=CFG.getData();CFG.applyData(CFG.validate(s.data));saveSafety('復原前的資料',cur);observedHash=localHash();CFG.rerender();scheduleUpload();setMsg('已復原覆蓋前的資料。',true);}catch(err){setMsg('復原失敗：'+err.message);}
+  return;
+ }
+});
+
+window.addEventListener('online',()=>{paint();if(meta.connected&&meta.pending)autoUpload();});
+window.addEventListener('offline',()=>paint());
+window.addEventListener('storage',e=>{if(e.key===CFG.key)setTimeout(observe,0);});
+window.addEventListener('pagehide',()=>{});
+
+function start(){
+ if(started)return;started=true;
+ ensureBar();
+ observedHash=localHash();
+ const main=document.querySelector('main');
+ if(main&&window.MutationObserver)new MutationObserver(()=>{ensureBar();observe();if(CFG.settingsVisible()&&!$('#driveSync'))CFG.insertSection(sectionHTML());}).observe(main,{childList:true,subtree:true});
+ if(CFG.settingsVisible()&&!$('#driveSync'))CFG.insertSection(sectionHTML());
+ paint();
+ if(meta.connected){
+  if(tokenValid())run('open');
+  else{needsAuth=true;paint();}
+ }
+}
+window.DriveSync={sectionHTML,start,observe,get meta(){return meta;}};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
+<!-- drive-sync:end -->
 </body>
 </html>
