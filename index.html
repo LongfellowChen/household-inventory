@@ -1392,6 +1392,20 @@ function clearToken(){token=null;tokenExp=0;ssSet(TOKEN_KEY,null);}
 
 let busy=false,debounceTimer=null,message=null,messageOk=false,needsAuth=false,promptOpen=false,lastSeenHash=null,gisLoading=null,started=false;
 let observedHash=null;
+const PROACTIVE=5*60*1000;
+let autoAttempted=false,autoInFlight=false,authGeneration=0,gisFailed=false,lastTokenAuto=false,lastAutoAt=0;
+let gestureGuard=false,gestureTimer=null,paintDeferred=false;
+
+function gisReady(){return !!(window.google&&google.accounts&&google.accounts.oauth2);}
+function preloadGIS(){
+ if(!meta.connected||gisReady())return;
+ if(navigator.onLine===false){return;}
+ loadGIS().then(()=>{gisFailed=false;paint();},()=>{gisFailed=true;paint();});
+}
+function quietAuthPending(){
+ if(autoInFlight)return true;
+ return meta.connected&&!autoAttempted&&!gisFailed&&navigator.onLine!==false;
+}
 
 function localHash(){try{return hashOf(CFG.getData());}catch(e){return null;}}
 function localDirty(){const h=localHash();return !meta.lastSyncHash||h!==meta.lastSyncHash;}
@@ -1400,9 +1414,14 @@ function setMsg(text,ok){message=text||null;messageOk=!!ok;paint();}
 
 function statusInfo(){
  if(!meta.connected)return ['off','雲端：未連結'];
+ if(autoInFlight)return ['pending','雲端：已連結'];
  if(busy)return ['busy','雲端：同步中…'];
  if(typeof navigator!=='undefined'&&navigator.onLine===false)return ['warn','雲端：離線'];
- if(needsAuth||!tokenValid())return ['warn','雲端：需要重新授權'];
+ if(autoInFlight&&(!tokenValid()||needsAuth))return ['pending','雲端：已連結'];
+ if(needsAuth||!tokenValid()){
+  if(quietAuthPending())return ['pending','雲端：已連結'];
+  return ['warn','雲端：需要重新授權'];
+ }
  if(meta.conflict)return ['warn','雲端：有待處理的差異'];
  if(meta.pending||localDirty())return ['pending','雲端：待上傳'];
  return ['ok','雲端：已同步'];
@@ -1418,12 +1437,12 @@ function sectionHTML(){
   h+='<p class="ds-status">帳號：'+esc(meta.email||'已連結')+'</p>';
   h+='<p class="ds-status">上次同步：'+esc(fmtTime(meta.lastSyncAt))+'</p>';
   h+='<div class="ds-row">';
-  if(needsAuth||!tokenValid())h+='<button type="button" class="ds-primary" data-drive="reauth">重新授權</button>';
+  if((needsAuth||!tokenValid())&&!quietAuthPending())h+='<button type="button" class="ds-primary" data-drive="reauth">重新授權</button>';
   h+='<button type="button" data-drive="upload">立即上傳</button><button type="button" data-drive="download">從雲端下載</button><button type="button" class="ds-danger" data-drive="disconnect">中斷連結</button></div>';
  }
  if(message)h+='<p class="ds-msg'+(messageOk?' ok':'')+'" id="driveMsg" role="status">'+esc(message)+'</p>';
  if(safetyInfo())h+='<div class="ds-row"><button type="button" data-drive="restore-safety">復原覆蓋前的資料（'+esc(fmtTime(safetyInfo().savedAt))+'）</button></div>';
- h+='<div class="ds-help"><p>資料只會存到你自己的 Google 雲端硬碟「'+FOLDER+'」資料夾中的「'+esc(CFG.file)+'」，這個網頁只能看到它自己建立的檔案，看不到雲端硬碟裡的其他東西。</p><p>連結後，修改資料約 3 秒會自動上傳。Google 授權大約 1 小時後會過期，屆時會顯示「需要重新授權」，按一下即可，不會自動跳出登入視窗。</p><p>不連結也可以照常使用，資料仍儲存在這台裝置的瀏覽器中。</p><p>如果從手機主畫面圖示開啟時無法跳出 Google 登入視窗，請改用 Safari（iPhone）或 Chrome（Android）直接開啟網址再連結。</p></div></section>';
+ h+='<div class="ds-help"><p>資料只會存到你自己的 Google 雲端硬碟「'+FOLDER+'」資料夾中的「'+esc(CFG.file)+'」，這個網頁只能看到它自己建立的檔案，看不到雲端硬碟裡的其他東西。</p><p>連結後，修改資料約 3 秒會自動上傳。Google 授權大約 1 小時後會過期。下次打開網頁或授權快到期時，你點一下畫面，網頁會自動延長授權，可能會短暫出現 Google 視窗。如果無法自動延長，會顯示「需要重新授權」。</p><p>不連結也可以照常使用，資料仍儲存在這台裝置的瀏覽器中。</p><p>如果從手機主畫面圖示開啟時無法跳出 Google 登入視窗，請改用 Safari（iPhone）或 Chrome（Android）直接開啟網址再連結。</p></div></section>';
  return h;
 }
 function statusText(){
@@ -1434,11 +1453,22 @@ function statusText(){
 }
 function safetyInfo(){try{const s=JSON.parse(lsGet(SAFETY_KEY)||'null');return s&&s.data?s:null;}catch(e){return null;}}
 
+function releaseGesture(){
+ clearTimeout(gestureTimer);gestureTimer=null;gestureGuard=false;
+ if(paintDeferred){paintDeferred=false;paint();}
+}
+let lastSectionHTML=null;
 function paint(){
  const bar=$('#driveStatus');
  if(bar){const [st,label]=statusInfo();bar.dataset.state=st;bar.querySelector('.label').textContent=label;}
  const sec=$('#driveSync');
- if(sec){const tmp=document.createElement('div');tmp.innerHTML=sectionHTML();sec.replaceWith(tmp.firstElementChild);}
+ if(sec){
+  // Keep the pressed element in the DOM until the tap finishes, so its own action still runs.
+  if(gestureGuard){paintDeferred=true;return;}
+  const html=sectionHTML();
+  if(sec.__driveHTML===html)return;
+  const tmp=document.createElement('div');tmp.innerHTML=html;const el=tmp.firstElementChild;el.__driveHTML=html;sec.replaceWith(el);
+ }
 }
 function ensureBar(){
  if($('#driveBar'))return;
@@ -1474,7 +1504,13 @@ async function api(url,opts){
  let res;
  try{res=await fetch(url,Object.assign({},opts,{headers:Object.assign({Authorization:'Bearer '+token},opts.headers||{})}));}
  catch(e){throw new DriveError('無法連上 Google 雲端硬碟，請檢查網路後再試一次。','offline');}
- if(res.status===401){clearToken();needsAuth=true;throw new DriveError('Google 授權已過期，請按「重新授權」。','auth');}
+ if(res.status===401){
+  // A freshly auto-renewed token that is immediately rejected should not cause repeated popups.
+  const rejectAgain=lastTokenAuto&&Date.now()-lastAutoAt<60000;
+  clearToken();needsAuth=true;
+  if(rejectAgain)autoAttempted=true;
+  throw new DriveError('Google 授權已過期，請按「重新授權」。','auth');
+ }
  if(res.status===403){
   let reason='';try{const j=await res.clone().json();reason=JSON.stringify(j);}catch(e){}
   if(/insufficient|ACCESS_TOKEN_SCOPE/i.test(reason))throw new DriveError('Google 沒有允許雲端硬碟權限，請重新連結並勾選允許存取。','forbidden');
@@ -1620,6 +1656,7 @@ async function autoUpload(){
 
 async function run(mode){
  if(busy)return;
+ if(mode==='open')startupCheckNeeded=false;
  busy=true;message=null;paint();
  try{await reconcile(mode);}
  catch(e){setMsg(friendly(e));}
@@ -1638,30 +1675,50 @@ function loadGIS(){
  return gisLoading;
 }
 let tokenClient=null;
-function requestToken(prompt){
+function requestToken(prompt,automatic){
  return new Promise((resolve,reject)=>{
+  const generation=authGeneration;
+  let settled=false;
+  const ok=v=>{if(!settled){settled=true;resolve(v);}};
+  const bad=e=>{if(!settled){settled=true;reject(e);}};
   try{
-   tokenClient=google.accounts.oauth2.initTokenClient({
-    client_id:CLIENT_ID,scope:SCOPE,
-    callback:r=>{if(r&&r.access_token){setToken(r.access_token,r.expires_in);needsAuth=false;resolve(r);}else reject(new DriveError('Google 沒有完成授權，請再試一次。','auth'));},
+   const hint=meta.connected&&prompt!=='select_account'&&meta.email?meta.email:'';
+   const config={
+    client_id:CLIENT_ID,scope:SCOPE,prompt,
+    callback:r=>{
+     if(generation!==authGeneration){bad(new DriveError('已中斷連結。','closed'));return;}
+     if(r&&r.access_token){
+      if(automatic&&r.scope&&!String(r.scope).split(' ').includes(SCOPE)){bad(new DriveError('Google 沒有允許雲端硬碟權限。','forbidden'));return;}
+      setToken(r.access_token,r.expires_in);needsAuth=false;
+      lastTokenAuto=!!automatic;autoAttempted=false;
+      ok(r);
+     }else bad(new DriveError('Google 沒有完成授權，請再試一次。','auth'));
+    },
     error_callback:err=>{
      const t=err&&err.type;
-     if(t==='popup_failed_to_open')reject(new DriveError('Google 登入視窗被瀏覽器擋住了。請允許這個網站的彈出式視窗後再試一次。如果是從手機主畫面圖示開啟，請改用 Safari（iPhone）或 Chrome（Android）直接開啟網址再連結。','popup'));
-     else if(t==='popup_closed')reject(new DriveError('Google 登入視窗已關閉，尚未連結。','closed'));
-     else reject(new DriveError('無法開啟 Google 登入'+(isStandalone()?'。如果是從主畫面圖示開啟，請改用 Safari 或 Chrome 直接開啟網址再連結。':'，請稍後再試。'),'gis'));
+     if(t==='popup_failed_to_open')bad(new DriveError('Google 登入視窗被瀏覽器擋住了。請允許這個網站的彈出式視窗後再試一次。如果是從手機主畫面圖示開啟，請改用 Safari（iPhone）或 Chrome（Android）直接開啟網址再連結。','popup'));
+     else if(t==='popup_closed')bad(new DriveError('Google 登入視窗已關閉，尚未連結。','closed'));
+     else bad(new DriveError('無法開啟 Google 登入'+(isStandalone()?'。如果是從主畫面圖示開啟，請改用 Safari 或 Chrome 直接開啟網址再連結。':'，請稍後再試。'),'gis'));
     }
-   });
-   tokenClient.requestAccessToken({prompt});
-  }catch(e){reject(new DriveError('無法開啟 Google 登入，請稍後再試。','gis'));}
+   };
+   if(hint)config.login_hint=hint;
+   tokenClient=google.accounts.oauth2.initTokenClient(config);
+   const override={prompt};
+   if(hint)override.login_hint=hint;
+   tokenClient.requestAccessToken(override);
+  }catch(e){bad(new DriveError('無法開啟 Google 登入，請稍後再試。','gis'));}
  });
 }
-async function authorize(interactive){
- await loadGIS();
- if(!interactive){
-  try{await requestToken('');return true;}catch(e){return false;}
- }
- await requestToken(meta.connected?'':'select_account');
- return true;
+function authorize(interactive){
+ const begin=async()=>{
+  if(!interactive){
+   try{await requestToken('');return true;}catch(e){return false;}
+  }
+  await requestToken(meta.connected?'':'select_account');
+  return true;
+ };
+ if(gisReady())return begin();
+ return loadGIS().then(begin);
 }
 async function fetchEmail(){
  try{const r=await api(API+'/about?fields=user(emailAddress)');const j=await r.json();if(j.user&&j.user.emailAddress){meta.email=j.user.emailAddress;saveMeta();}}catch(e){if(e.kind==='auth')throw e;}
@@ -1672,7 +1729,7 @@ async function connect(){
  busy=true;setMsg('正在開啟 Google 登入…');
  try{
   await authorize(true);
-  meta.connected=true;saveMeta();
+  meta.connected=true;resetAutoOnConnect();saveMeta();
   await fetchEmail();
   busy=false;paint();
   await run('open');
@@ -1684,7 +1741,7 @@ async function reauth(){
  if(busy)return;
  busy=true;setMsg('正在重新授權…');
  try{
-  await loadGIS();
+  if(!gisReady())await loadGIS();
   let ok=false;
   try{await requestToken('');ok=true;}catch(e){if(e.kind==='closed')throw e;}
   if(!ok){await requestToken('select_account');}
@@ -1696,10 +1753,130 @@ async function reauth(){
  }catch(e){setMsg(friendly(e));}
  finally{busy=false;paint();}
 }
+function resetAutoOnConnect(){autoAttempted=false;gisFailed=false;}
 function disconnect(){
+ authGeneration++;
+ if(autoInFlight){autoInFlight=false;busy=false;}
  meta.connected=false;meta.pending=false;meta.conflict=false;saveMeta();clearToken();needsAuth=false;
  setMsg('已中斷連結。雲端硬碟上的檔案和這台裝置的資料都保留。',true);
 }
+
+// ---- Automatic renewal on the first user gesture ----
+async function finishAutoAuth(wasValid,generation){
+ if(generation!==authGeneration||!meta.connected)return;
+ try{
+  if(!wasValid){busy=false;autoInFlight=false;}
+  else autoInFlight=false;
+  if(message&&/授權|重新授權/.test(message))message=null;
+  if(!wasValid){
+   await run('open');
+  }else if(startupCheckNeeded){
+   startupCheckNeeded=false;
+   await run('open');
+  }
+  if(generation!==authGeneration||!meta.connected)return;
+  observeDataOnly();
+  if(meta.connected&&tokenValid()&&!meta.conflict&&(meta.pending||localDirty())){
+   clearTimeout(debounceTimer);
+   if(busy)scheduleUpload();
+   else await autoUpload();
+  }
+  // Save the account email for the next renewal hint, after pending data has been synced.
+  if(generation===authGeneration&&meta.connected&&!meta.email&&tokenValid()){
+   try{await fetchEmail();}catch(e){setMsg(friendly(e));}
+  }
+ }finally{
+  if(generation===authGeneration){autoInFlight=false;}
+  paint();
+ }
+}
+let startupCheckNeeded=false;
+function observeDataOnly(){const h=localHash();if(h!==null)observedHash=h;}
+
+function onGesture(e){
+ if(!meta.connected||autoInFlight||autoAttempted)return;
+ if(!e.isTrusted)return;
+ if(e.type==='pointerdown'){
+  // Touch and pen only grant user activation when the finger is lifted; handle those on click.
+  if(e.pointerType!=='mouse'||e.button!==0)return;
+ }else if(e.type==='pointerup'){
+  if(e.pointerType==='mouse')return;
+ }else if(e.type==='click'){
+  if(e.button!==0)return;
+ }
+ const target=e.target instanceof Element?e.target:null;
+ const control=target&&target.closest('[data-drive]');
+ const action=control&&control.dataset.drive;
+ // These buttons perform their own authorization, or end the connection.
+ if(action==='disconnect'||action==='connect'||action==='reauth')return;
+ const expired=!tokenValid()||needsAuth;
+ if(expired&&(action==='upload'||action==='download'))return;
+ if(!expired&&tokenExp-Date.now()>PROACTIVE)return;
+ if(busy)return;
+
+ if(navigator.onLine===false){
+  autoAttempted=true;needsAuth=expired||needsAuth;paint();return;
+ }
+ if(!gisReady()){
+  // Never start a popup later, outside the user's gesture. Wait for a later tap if still loading.
+  if(gisLoading)return;
+  autoAttempted=true;
+  if(expired)needsAuth=true;
+  preloadGIS();
+  paint();return;
+ }
+
+ autoAttempted=true;
+ autoInFlight=true;
+ const wasValid=!expired;
+ if(!wasValid)busy=true;
+ const generation=authGeneration;
+ lastAutoAt=Date.now();
+ // Call synchronously inside the gesture handler so the browser allows the popup.
+ const request=requestToken('',true);
+ paint();
+ request.then(()=>{
+  if(generation!==authGeneration||!meta.connected)return;
+  lastAutoAt=Date.now();
+  return finishAutoAuth(wasValid,generation);
+ },()=>{
+  if(generation!==authGeneration||!meta.connected)return;
+  autoInFlight=false;
+  autoAttempted=true;
+  if(!wasValid)busy=false;
+  if(!tokenValid())needsAuth=true;
+  if(meta.pending||localDirty()){meta.pending=true;saveMeta();}
+  paint();
+ }).catch(e=>{
+  if(generation===authGeneration){
+   autoInFlight=false;busy=false;
+   if(!tokenValid())needsAuth=true;
+   paint();
+  }
+ });
+}
+
+// Guard the pressed element for any gesture, including a mouse press before its click.
+window.addEventListener('pointerdown',e=>{
+ if(!meta.connected&&!e.isTrusted)return;
+ gestureGuard=true;
+ clearTimeout(gestureTimer);
+ gestureTimer=setTimeout(releaseGesture,1500);
+ onGesture(e);
+},true);
+window.addEventListener('pointerup',e=>{
+ onGesture(e);
+ if(!gestureGuard)return;
+ clearTimeout(gestureTimer);
+ gestureTimer=setTimeout(releaseGesture,400);
+},true);
+window.addEventListener('pointercancel',()=>{
+ if(gestureGuard){clearTimeout(gestureTimer);gestureTimer=setTimeout(releaseGesture,0);}
+},true);
+window.addEventListener('click',e=>{
+ onGesture(e);
+ if(gestureGuard){clearTimeout(gestureTimer);gestureTimer=setTimeout(releaseGesture,0);}
+},true);
 
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-drive]');if(!b)return;
@@ -1718,7 +1895,7 @@ document.addEventListener('click',e=>{
  }
 });
 
-window.addEventListener('online',()=>{paint();if(meta.connected&&meta.pending)autoUpload();});
+window.addEventListener('online',()=>{preloadGIS();paint();if(meta.connected&&meta.pending)autoUpload();});
 window.addEventListener('offline',()=>paint());
 window.addEventListener('storage',e=>{if(e.key===CFG.key)setTimeout(observe,0);});
 window.addEventListener('pagehide',()=>{});
@@ -1732,9 +1909,15 @@ function start(){
  if(CFG.settingsVisible()&&!$('#driveSync'))CFG.insertSection(sectionHTML());
  paint();
  if(meta.connected){
+  preloadGIS();
   if(tokenValid())run('open');
-  else{needsAuth=true;paint();}
+  else{needsAuth=true;startupCheckNeeded=true;paint();}
  }
+ setInterval(()=>{
+  if(meta.connected&&!autoInFlight&&!busy&&!tokenValid()&&token){
+   clearToken();needsAuth=true;startupCheckNeeded=true;paint();
+  }
+ },15000);
 }
 window.DriveSync={sectionHTML,start,observe,get meta(){return meta;}};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
